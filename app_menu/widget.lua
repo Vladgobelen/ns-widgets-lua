@@ -6,12 +6,6 @@ M.size_mode = "fixed"
 M.length = 32
 M.margin = 0
 
-local DESKTOP_DIRS = {
-    (os.getenv("HOME") or "") .. "/.local/share/applications",
-    "/usr/share/applications",
-    "/usr/local/share/applications",
-}
-
 local CATEGORY_ORDER = {
     "Интернет",
     "Разработка",
@@ -23,6 +17,34 @@ local CATEGORY_ORDER = {
     "Утилиты",
     "Прочее",
 }
+
+local function get_desktop_dirs()
+    local dirs = {}
+    local seen_dir = {}
+
+    local function add_dir(d)
+        if d and d ~= "" and not seen_dir[d] then
+            seen_dir[d] = true
+            table.insert(dirs, d)
+        end
+    end
+
+    local home = os.getenv("HOME") or ""
+    if home ~= "" then
+        add_dir(home .. "/.local/share/applications")
+    end
+
+    local xdg_dirs = os.getenv("XDG_DATA_DIRS")
+    if xdg_dirs and xdg_dirs ~= "" then
+        for base in xdg_dirs:gmatch("([^:]+)") do
+            add_dir(base:gsub("/+$", "") .. "/applications")
+        end
+    end
+
+    add_dir("/usr/share/applications")
+    add_dir("/usr/local/share/applications")
+    return dirs
+end
 
 local function clean_exec(cmd)
     cmd = cmd:gsub("%s+%%[fFuUdDnNickvm]", "")
@@ -75,6 +97,8 @@ local function parse_desktop_file(path)
         elseif in_main and trimmed ~= "" and not trimmed:match("^#") then
             local k, v = trimmed:match("^([^=]+)=(.*)$")
             if k and v then
+                k = k:match("^%s*(.-)%s*$")
+                v = v:match("^%s*(.-)%s*$")
                 if k == "Type" then
                     entry_type = v
                 elseif k == "Name" then
@@ -98,7 +122,7 @@ local function parse_desktop_file(path)
     if entry_type ~= "Application" or no_display or hidden then
         return nil
     end
-    local title = name_ru or name
+    local title = (name_ru and name_ru ~= "") and name_ru or name
     if not title or title == "" or not exec or exec == "" then
         return nil
     end
@@ -116,8 +140,8 @@ local function scan_applications()
     end
 
     local seen = {}
-    for _, dir in ipairs(DESKTOP_DIRS) do
-        local p = io.popen('ls -1 "' .. dir .. '"/*.desktop 2>/dev/null')
+    for _, dir in ipairs(get_desktop_dirs()) do
+        local p = io.popen('find -L "' .. dir .. '" -maxdepth 3 -name "*.desktop" 2>/dev/null')
         if p then
             for filepath in p:lines() do
                 local fname = filepath:match("([^/]+)$") or filepath
@@ -154,6 +178,7 @@ local function scan_applications()
         end
     end
 
+    eprintln("[app_menu] scanned categories:", #menu_items)
     return menu_items
 end
 
@@ -193,7 +218,7 @@ M.render = function(_state, area)
 end
 
 M.left_click = function(state, _x, _y)
-    if not state.menu_items then
+    if not state.menu_items or #state.menu_items == 0 then
         state.menu_items = scan_applications()
     end
 

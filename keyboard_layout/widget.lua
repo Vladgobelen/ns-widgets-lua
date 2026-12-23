@@ -11,30 +11,27 @@ M.on_socket_ready = function(state)
         local ok, data = pcall(json.decode, frame)
         if ok and data and data.type == "kbd" then
             state.layout = data.layout or "EN"
-            return true -- просим перерисовку
         end
     end
-    return false
 end
 
-M.render = function(state, area, theme)
+M.render = function(state, _area)
     local text = state.layout or "EN"
-    -- Рисуем текущую раскладку по центру
-    buf:text_centered(area, text, theme.fg, theme.font_size)
+    return field {
+        bg = Color.rgb(0x30, 0x30, 0x30),
+        bg_hover = Color.rgb(0x50, 0x50, 0x50),
+        border = 0xFF505050,
+        border_width = 1,
+        border_radius = 4,
+        text = text,
+        text_color = 0xFFFFFFFF,
+        text_anchor = "center",
+        text_one_line = true,
+    }
 end
 
-M.tooltip = function(state, x, y)
+M.tooltip = function(state)
     return { "Раскладка: " .. (state.layout or "EN") }
-end
-
-M.on_click = function(state, x, y)
-    -- По клику переключаем раскладку (опционально)
-    -- Если хочешь это включить, раскомментируй и добавь обработку в NSkbd
-    -- if socket then
-    --     local msg = json.encode({ type = "switch", layout = state.layout == "EN" and "RU" or "EN" })
-    --     socket:write(string.pack(">I4", #msg) .. msg)
-    -- end
-    return nil
 end
 
 return M
