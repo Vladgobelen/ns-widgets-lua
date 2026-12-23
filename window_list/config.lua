@@ -2,7 +2,7 @@ return {
     id = "window_list",
     type = "lua",
     side = "left",
-    priority = 0,
+    priority = 1,
     enabled = true,
     tooltip_enabled = true,
     margin = 0,
