@@ -1,0 +1,9 @@
+return {
+    id = "app_menu",
+    type = "lua",
+    side = "left",
+    priority = 0,
+    enabled = true,
+    tooltip_enabled = true,
+    margin = 0,
+}

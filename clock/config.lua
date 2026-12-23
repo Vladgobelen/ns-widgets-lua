@@ -1,6 +1,6 @@
 return {
     type = "lua",
-    side = "left",
+    side = "right",
     priority = 0,
     enabled = true,
 }
