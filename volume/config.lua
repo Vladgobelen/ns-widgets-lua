@@ -6,4 +6,5 @@ return {
     enabled = true,
     tooltip_enabled = true,
     margin = 1,
+    icon_mode = "auto",
 }

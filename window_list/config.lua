@@ -6,5 +6,5 @@ return {
     enabled = true,
     tooltip_enabled = true,
     margin = 0,
-    group_windows = true,
+    group_windows = false,
 }

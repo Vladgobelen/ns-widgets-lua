@@ -17,14 +17,15 @@ end
 
 M.render = function(state, _area)
     local text = state.layout or "EN"
+    local th = state.theme or {}
     return field {
-        bg = Color.rgb(0x30, 0x30, 0x30),
-        bg_hover = Color.rgb(0x50, 0x50, 0x50),
-        border = 0xFF505050,
+        bg = th.button_bg or Color.rgb(0x30, 0x30, 0x30),
+        bg_hover = th.button_hover or Color.rgb(0x50, 0x50, 0x50),
+        border = th.border or 0xFF505050,
         border_width = 1,
         border_radius = 4,
         text = text,
-        text_color = 0xFFFFFFFF,
+        text_color = th.panel_fg or 0xFFFFFFFF,
         text_anchor = "center",
         text_one_line = true,
     }

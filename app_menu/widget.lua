@@ -178,7 +178,6 @@ local function scan_applications()
         end
     end
 
-    eprintln("[app_menu] scanned categories:", #menu_items)
     return menu_items
 end
 
@@ -196,20 +195,64 @@ local function edge_radii(position, r)
     end
 end
 
-M.render = function(_state, area)
-    local btn = field {
-        x = 0, y = 0, w = area.w, h = area.h,
-        bg = Color.rgb(0x2E, 0x32, 0x40),
-        bg_hover = Color.rgb(0x4A, 0x52, 0x68),
-        bg_pressed = Color.rgb(0x3A, 0x40, 0x52),
-        border_radius = 4,
-        text = "NS",
-        text_size = 13,
-        text_color = 0xFFFFFFFF,
-        text_anchor = "center",
-        text_one_line = true,
-        layer = 2,
-    }
+local function load_widget_icon(state, sz)
+    local path = state.widget_icon
+    if not path or path == "" then
+        return nil
+    end
+    if not state.icon_cache then
+        state.icon_cache = {}
+    end
+    local key = path .. "@" .. tostring(sz)
+    local cached = state.icon_cache[key]
+    if cached ~= nil then
+        return cached or nil
+    end
+    local pixels = img:load(path, sz)
+    if pixels then
+        state.icon_cache[key] = pixels
+        return pixels
+    end
+    state.icon_cache[key] = false
+    return nil
+end
+
+M.render = function(state, area)
+    local th = state.theme or {}
+    local bg = th.button_bg or Color.rgb(0x2E, 0x32, 0x40)
+    local bg_hover = th.button_hover or Color.rgb(0x4A, 0x52, 0x68)
+    local bg_pressed = th.button_pressed or Color.rgb(0x3A, 0x40, 0x52)
+    local fg = th.panel_fg or 0xFFFFFFFF
+
+    local icon_sz = math.max(16, math.min(area.w, area.h) - 6)
+    local pixels = load_widget_icon(state, icon_sz)
+
+    local btn
+    if pixels then
+        btn = field {
+            x = 0, y = 0, w = area.w, h = area.h,
+            bg = bg,
+            bg_hover = bg_hover,
+            bg_pressed = bg_pressed,
+            border_radius = 4,
+            image = { w = icon_sz, h = icon_sz, pixels = pixels },
+            layer = 2,
+        }
+    else
+        btn = field {
+            x = 0, y = 0, w = area.w, h = area.h,
+            bg = bg,
+            bg_hover = bg_hover,
+            bg_pressed = bg_pressed,
+            border_radius = 4,
+            text = "NS",
+            text_size = 13,
+            text_color = fg,
+            text_anchor = "center",
+            text_one_line = true,
+            layer = 2,
+        }
+    end
 
     return field {
         bg = 0x00000000,

@@ -1,29 +1,4 @@
 -- Трей: иконки системного трея из nsbridge (StatusNotifierItem).
---
--- Группы приходят от моста в `{"type":"tray","data":[...]}`:
---   data[i] = {
---     dest = ":1.42",
---     path = "/org/kind/StatusNotifierItem",
---     title = "...",
---     icon_path = "..." | nil,
---     needs_attention = bool,
---     status = "Active" | "Passive" | "NeedsAttention",
---   }
---
--- Иконка: `icon_path` — готовый 64×64 PNG из кеша nsbridge.
--- `img:load(path, size)` (nstk::img) декодирует PNG, ресайзит до `size×size`,
--- кеширует по (path, size, mtime) и возвращает таблицу ARGB u32.
---
--- Рисование — декларативное: `field { image = { w, h, pixels }, x, y, w, h, bg }`.
--- Пиксели в буфер кладёт nstk (`Field::image` → `draw_argb_pixels`).
---
--- Клик: `on_click` на КАЖДОЙ иконке. `nstk::Field::handle_click` сам
--- находит Field под точкой (по слоям) и вызывает `on_click`.
---
--- Подсветка: `bg_hover` / `bg_pressed` на каждой иконке.
---
--- Ретрай: пока `items` пуст, виджет раз в 2с шлёт `{"type":"request"}`,
--- чтобы получить `tray` без переключения окна.
 
 local M = {}
 
@@ -33,13 +8,6 @@ M.margin = 1
 local ICON_SIZE = 22
 local ICON_GAP = 2
 local MIN_LENGTH = 32
-local RETRY_MS = 2000
-
-local function log(fmt, ...)
-    eprintln("[tray] " .. string.format(fmt, ...))
-end
-
--- ---------- данные ----------
 
 local function items_equal(a, b)
     if a == nil or b == nil then return false end
@@ -93,8 +61,6 @@ local function ensure_icon(state, item)
     return nil
 end
 
--- ---------- раскладка ----------
-
 local function state_icon_size()
     local st = M._state
     return (st and st.icon_size) or ICON_SIZE
@@ -141,8 +107,6 @@ local function index_at(state, vertical, x, y)
     return index
 end
 
--- ---------- socket ----------
-
 M.on_socket_ready = function(state)
     if not state.icons then state.icons = {} end
     if not socket then return end
@@ -153,25 +117,23 @@ M.on_socket_ready = function(state)
         if ok and data and data.type == "tray" then
             local new_items = data.data or {}
             if not items_equal(state.items, new_items) then
+                local active_paths = {}
+                for _, it in ipairs(new_items) do
+                    if it.icon_path and it.icon_path ~= "" then
+                        active_paths[it.icon_path] = true
+                    end
+                end
+                for k in pairs(state.icons) do
+                    if not active_paths[k] then
+                        state.icons[k] = nil
+                    end
+                end
                 state.items = new_items
-                state.icons = {}
                 apply_length(state, new_items)
             end
         end
     end
 end
-
--- ---------- ретрай `request`, пока items пуст ----------
-
-M.interval = RETRY_MS
-M.update = function(state)
-    if (not state.items or #state.items == 0) and socket then
-        local msg = json.encode({ type = "request" })
-        socket:write(string.pack(">I4", #msg) .. msg)
-    end
-end
-
--- ---------- click (на иконке) ----------
 
 local function make_click_handler(item_ref)
     return function(_state, _x, _y, button)
@@ -203,8 +165,6 @@ local function make_click_handler(item_ref)
     end
 end
 
--- ---------- render ----------
-
 M.render = function(state, area)
     if not state.icons then state.icons = {} end
     if not state.items then state.items = {} end
@@ -220,6 +180,7 @@ M.render = function(state, area)
 
     local size = state.icon_size
     local items = state.items or {}
+    local th = state.theme or {}
 
     local children = {}
     for i, item in ipairs(items) do
@@ -233,15 +194,15 @@ M.render = function(state, area)
 
         local bg
         if item.needs_attention then
-            bg = Color.rgb(0x80, 0x40, 0x20)
+            bg = th.accent or Color.rgb(0x80, 0x40, 0x20)
         elseif item.status == "Passive" then
-            bg = Color.rgb(0x20, 0x20, 0x20)
+            bg = th.panel_bg or Color.rgb(0x20, 0x20, 0x20)
         else
-            bg = Color.rgb(0x38, 0x38, 0x38)
+            bg = th.button_bg or Color.rgb(0x38, 0x38, 0x38)
         end
 
-        local bg_hover = Color.rgb(0x60, 0x60, 0x60)
-        local bg_pressed = Color.rgb(0x40, 0x40, 0x40)
+        local bg_hover = th.button_hover or Color.rgb(0x60, 0x60, 0x60)
+        local bg_pressed = th.button_pressed or Color.rgb(0x40, 0x40, 0x40)
 
         local icon = ensure_icon(state, item)
         local click_cb = make_click_handler(item)
@@ -270,7 +231,7 @@ M.render = function(state, area)
                 bg_pressed = bg_pressed,
                 border_radius = 3,
                 text = label,
-                text_color = 0xFFFFFFFF,
+                text_color = th.panel_fg or 0xFFFFFFFF,
                 text_anchor = "center",
                 text_one_line = true,
                 text_fit = true,
@@ -287,8 +248,6 @@ M.render = function(state, area)
         children = children,
     }
 end
-
--- ---------- tooltip ----------
 
 M.tooltip = function(state, x, y)
     local vertical = state.vertical or false
@@ -310,8 +269,6 @@ M.tooltip = function(state, x, y)
     end
     return lines
 end
-
--- ---------- right click (popup) ----------
 
 local function edge_radii(position, r)
     if position == "top" then
