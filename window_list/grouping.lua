@@ -1,4 +1,4 @@
--- Группировка окон, объединение с закреплёнными приложениями и расчёт геометрии.
+-- Группировка плоского списка окон от nsbridge, объединение с закреплёнными и расчёт геометрии.
 
 local M = {}
 
@@ -35,21 +35,19 @@ local function win_label(w)
     return "?"
 end
 
-local function effective_groups(raw_groups, do_group)
+local function effective_groups(raw_windows, do_group)
     if not do_group then
         local single_list = {}
-        for _, g in ipairs(raw_groups or {}) do
-            for _, w in ipairs(g.windows or {}) do
-                local akey = M.app_group_key(w)
-                table.insert(single_list, {
-                    key = "win:" .. tostring(w.id),
-                    app_key = akey,
-                    label = win_label(w),
-                    windows = { w },
-                    has_active = w.is_active == true,
-                    all_hidden = w.is_hidden == true,
-                })
-            end
+        for _, w in ipairs(raw_windows or {}) do
+            local akey = M.app_group_key(w)
+            table.insert(single_list, {
+                key = "win:" .. tostring(w.id),
+                app_key = akey,
+                label = win_label(w),
+                windows = { w },
+                has_active = w.is_active == true,
+                all_hidden = w.is_hidden == true,
+            })
         end
         table.sort(single_list, function(a, b)
             return (a.windows[1].id or 0) < (b.windows[1].id or 0)
@@ -60,52 +58,42 @@ local function effective_groups(raw_groups, do_group)
     local by_app = {}
     local order = {}
 
-    for _, g in ipairs(raw_groups or {}) do
-        for _, w in ipairs(g.windows or {}) do
-            local akey = M.app_group_key(w)
-            local grp = by_app[akey]
-            if not grp then
-                grp = {
-                    key = akey,
-                    app_key = akey,
-                    label = win_label(w),
-                    windows = {},
-                    has_active = false,
-                    all_hidden = true,
-                }
-                by_app[akey] = grp
-                table.insert(order, grp)
-            end
-            if w.is_active then grp.has_active = true end
-            if not w.is_hidden then grp.all_hidden = false end
-            table.insert(grp.windows, w)
+    for _, w in ipairs(raw_windows or {}) do
+        local akey = M.app_group_key(w)
+        local grp = by_app[akey]
+        if not grp then
+            grp = {
+                key = akey,
+                app_key = akey,
+                label = win_label(w),
+                windows = {},
+                has_active = false,
+                all_hidden = true,
+            }
+            by_app[akey] = grp
+            table.insert(order, grp)
         end
+        if w.is_active then grp.has_active = true end
+        if not w.is_hidden then grp.all_hidden = false end
+        table.insert(grp.windows, w)
     end
 
     return order
 end
 
-function M.groups_equal(a, b)
+function M.windows_equal(a, b)
     if a == nil or b == nil then return false end
     if #a ~= #b then return false end
     for i = 1, #a do
         local x, y = a[i], b[i]
-        if x.key ~= y.key
-            or x.has_active ~= y.has_active
-            or x.all_hidden ~= y.all_hidden then
+        if x.id ~= y.id
+            or x.title ~= y.title
+            or x.class ~= y.class
+            or x.exe_path ~= y.exe_path
+            or x.is_active ~= y.is_active
+            or x.is_hidden ~= y.is_hidden
+            or x.icon_path ~= y.icon_path then
             return false
-        end
-        local wx = x.windows or {}
-        local wy = y.windows or {}
-        if #wx ~= #wy then return false end
-        for j = 1, #wx do
-            if wx[j].id ~= wy[j].id
-                or wx[j].title ~= wy[j].title
-                or wx[j].is_active ~= wy[j].is_active
-                or wx[j].is_hidden ~= wy[j].is_hidden
-                or wx[j].icon_path ~= wy[j].icon_path then
-                return false
-            end
         end
     end
     return true
@@ -134,7 +122,7 @@ end
 
 function M.build_items(state)
     local pinned = state.pinned or {}
-    local groups = effective_groups(state.raw_groups, state.group_windows)
+    local groups = effective_groups(state.raw_windows, state.group_windows)
     local items = {}
     local seen = {}
 

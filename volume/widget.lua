@@ -1,3 +1,6 @@
+local config_io = require("lib.config_io")
+local icons = require("lib.icons")
+
 local M = {}
 
 M.size_mode = "fixed"
@@ -19,14 +22,18 @@ local function exec_bg(cmd)
     os.execute(cmd .. " >/dev/null 2>&1 &")
 end
 
-local function get_volume()
+local function sync_volume(state)
     local out = exec_read("wpctl get-volume @DEFAULT_AUDIO_SINK@")
-    if not out then return 0, false end
+    if not out then
+        state.volume = state.volume or 0
+        state.muted = state.muted or false
+        return
+    end
     local vol = out:match("Volume:%s*([%d%.]+)")
     if vol then
-        return math.floor(tonumber(vol) * 100 + 0.5), out:find("MUTED") ~= nil
+        state.volume = math.floor(tonumber(vol) * 100 + 0.5)
+        state.muted = out:find("MUTED") ~= nil
     end
-    return 0, false
 end
 
 local function set_volume(percent)
@@ -35,76 +42,13 @@ local function set_volume(percent)
     return percent
 end
 
-local function save_icon_mode(state, mode)
-    state.icon_mode = mode
-    local dir = state.widget_dir
-    if not dir or dir == "" then return end
-    local cfg_path = dir .. "/config.lua"
-    local f = io.open(cfg_path, "r")
-    if not f then return end
-    local content = f:read("*a") or ""
-    f:close()
-    if content:find("icon_mode%s*=") then
-        content = content:gsub('(icon_mode%s*=%s*)"[^"]*"', '%1"' .. mode .. '"', 1)
-    else
-        content = content:gsub("}%s*$", '    icon_mode = "' .. mode .. '",\n}')
-    end
-    local out = io.open(cfg_path, "w")
-    if out then
-        out:write(content)
-        out:close()
-    end
-end
-
-local function resolve_icon_path(state)
-    local dir = state.widget_dir
-    local mode = state.icon_mode or "auto"
-    local is_dark = (state.is_dark_theme ~= false)
-
-    if dir and dir ~= "" then
-        local use_dark = (mode == "dark") or (mode == "auto" and is_dark)
-        local candidate = use_dark and (dir .. "/icon_dark.png") or (dir .. "/icon_light.png")
-        if fs.exists(candidate) then
-            return candidate
-        end
-        local fallback = dir .. "/icon.png"
-        if fs.exists(fallback) then
-            return fallback
-        end
-    end
-
-    if state.widget_icon and state.widget_icon ~= "" then
-        return state.widget_icon
-    end
-    return nil
-end
-
-local function load_widget_icon(state, sz)
-    local path = resolve_icon_path(state)
-    if not path or path == "" then
-        return nil
-    end
-    if not state.icon_cache then
-        state.icon_cache = {}
-    end
-    local key = path .. "@" .. tostring(sz)
-    local cached = state.icon_cache[key]
-    if cached ~= nil then
-        return cached or nil
-    end
-    local pixels = img:load(path, sz)
-    if pixels then
-        state.icon_cache[key] = pixels
-        return pixels
-    end
-    state.icon_cache[key] = false
-    return nil
-end
-
 M.render = function(state, area)
+    if state.volume == nil then
+        sync_volume(state)
+    end
     local th = state.theme or {}
     local icon_sz = math.max(16, math.min(area.w, area.h) - 6)
-    local pixels = load_widget_icon(state, icon_sz)
+    local pixels = icons.load(state, icon_sz)
 
     local icon
     if pixels then
@@ -141,7 +85,7 @@ M.render = function(state, area)
 end
 
 local function open_popup(state)
-    state.volume, state.muted = get_volume()
+    sync_volume(state)
     local th = state.theme or {}
     local px, py = popup_pos_near_widget(state, POPUP_W, POPUP_H)
     local slider_desc = slider {
@@ -175,25 +119,16 @@ M.left_click = function(state, _x, _y)
 end
 
 M.right_click = function(state, _x, _y)
-    local mode = state.icon_mode or "auto"
-    local m_auto = (mode == "auto") and "✓ " or "   "
-    local m_dark = (mode == "dark") and "✓ " or "   "
-    local m_light = (mode == "light") and "✓ " or "   "
-    local wid = state.widget_id or "volume"
     return field {
         window_type = "popup_menu",
-        items = {
-            { label = m_auto .. "Иконка: Авто", action = "custom:" .. wid .. ":icon_mode:auto" },
-            { label = m_dark .. "Иконка: Тёмная тема", action = "custom:" .. wid .. ":icon_mode:dark" },
-            { label = m_light .. "Иконка: Светлая тема", action = "custom:" .. wid .. ":icon_mode:light" },
-        },
+        items = icons.icon_mode_menu(state, "volume"),
     }
 end
 
 M.on_custom_action = function(state, msg)
     local mode = msg:match("^icon_mode:(%a+)$")
     if mode then
-        save_icon_mode(state, mode)
+        config_io.save_icon_mode(state, mode)
         return true
     end
     return false
@@ -201,7 +136,7 @@ end
 
 M.on_scroll = function(state, _x, _y, direction)
     if state.volume == nil then
-        state.volume, state.muted = get_volume()
+        sync_volume(state)
     end
     local next_vol = math.max(0, math.min(100, (state.volume or 0) + direction * 5))
     state.volume = set_volume(next_vol)
@@ -210,7 +145,9 @@ M.on_scroll = function(state, _x, _y, direction)
 end
 
 M.tooltip = function(state)
-    state.volume, state.muted = get_volume()
+    if state.volume == nil then
+        sync_volume(state)
+    end
     return { "Громкость: " .. (state.volume or 0) .. "%" }
 end
 

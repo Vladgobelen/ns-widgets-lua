@@ -1,6 +1,7 @@
 -- Контекстное меню (ПКМ) виджета window_list.
 
 local grouping = require("window_list.grouping")
+local panel_menu = require("lib.panel_menu")
 
 local M = {}
 
@@ -49,20 +50,7 @@ function M.build(state, item)
     })
 
     table.insert(items, { action = "separator" })
-
-    if state.panel_locked then
-        table.insert(items, { label = "Разблокировать панель", action = "toggle_panel_lock" })
-    else
-        table.insert(items, { label = "Заблокировать панель", action = "toggle_panel_lock" })
-    end
-    if state.widgets_locked then
-        table.insert(items, { label = "Разблокировать виджеты", action = "toggle_widgets_lock" })
-    else
-        table.insert(items, { label = "Заблокировать виджеты", action = "toggle_widgets_lock" })
-    end
-
-    table.insert(items, { action = "separator" })
-    table.insert(items, { label = "Настройки ДЕ...", action = "custom:0:open_de_settings" })
+    panel_menu.append_panel_items(state, items)
 
     return field {
         window_type = "popup_menu",

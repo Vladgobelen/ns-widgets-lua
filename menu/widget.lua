@@ -1,5 +1,7 @@
 -- Виджет «Меню» (id = "0") + окно «Настройки ДЕ» (Подхватить текущую тему KDE).
 
+local panel_menu = require("lib.panel_menu")
+
 local M = {}
 
 M.layer = 1
@@ -38,20 +40,6 @@ local function notify_bridge_reload_theme()
     if socket then
         local msg = json.encode({ type = "reload_theme" })
         socket:write(string.pack(">I4", #msg) .. msg)
-    end
-end
-
-local function edge_radii(position, r)
-    if position == "top" then
-        return { tl = 0, tr = 0, br = r, bl = r }
-    elseif position == "bottom" then
-        return { tl = r, tr = r, br = 0, bl = 0 }
-    elseif position == "left" then
-        return { tl = 0, tr = r, br = r, bl = 0 }
-    elseif position == "right" then
-        return { tl = r, tr = 0, br = 0, bl = r }
-    else
-        return { tl = 0, tr = 0, br = 0, bl = 0 }
     end
 end
 
@@ -220,20 +208,7 @@ M.right_click = function(state, _x, _y)
 end
 
 M.build_items = function(state)
-    local items = {}
-    if state.panel_locked then
-        table.insert(items, { label = "Разблокировать панель", action = "toggle_panel_lock" })
-    else
-        table.insert(items, { label = "Заблокировать панель", action = "toggle_panel_lock" })
-    end
-    if state.widgets_locked then
-        table.insert(items, { label = "Разблокировать виджеты", action = "toggle_widgets_lock" })
-    else
-        table.insert(items, { label = "Заблокировать виджеты", action = "toggle_widgets_lock" })
-    end
-    table.insert(items, { action = "separator" })
-    table.insert(items, { label = "Настройки ДЕ...", action = "custom:0:open_de_settings" })
-    return items
+    return panel_menu.append_panel_items(state, {})
 end
 
 return M

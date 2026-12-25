@@ -1,5 +1,6 @@
 -- Виджет «Экран и Ночной свет»: рендер иконки, события мыши, хоткеи и тултип.
 
+local icons = require("lib.icons")
 local popup = require("brightness.popup")
 local powerd = require("brightness.powerd")
 local storage = require("brightness.storage")
@@ -10,56 +11,16 @@ M.size_mode = "fixed"
 M.length = 28
 M.margin = 1
 
-local function resolve_icon_path(state)
-    local dir = state.widget_dir
-    local mode = state.icon_mode or "auto"
-    local is_dark = (state.is_dark_theme ~= false)
-
-    if dir and dir ~= "" then
-        local use_dark = (mode == "dark") or (mode == "auto" and is_dark)
-        local candidate = use_dark and (dir .. "/icon_dark.png") or (dir .. "/icon_light.png")
-        if fs.exists(candidate) then
-            return candidate
-        end
-        local fallback = dir .. "/icon.png"
-        if fs.exists(fallback) then
-            return fallback
-        end
-    end
-
-    if state.widget_icon and state.widget_icon ~= "" then
-        return state.widget_icon
-    end
-    return nil
-end
-
-local function load_widget_icon(state, sz)
-    local path = resolve_icon_path(state)
-    if not path or path == "" then
-        return nil
-    end
-    if not state.icon_cache then
-        state.icon_cache = {}
-    end
-    local key = path .. "@" .. tostring(sz)
-    local cached = state.icon_cache[key]
-    if cached ~= nil then
-        return cached or nil
-    end
-    local pixels = img:load(path, sz)
-    if pixels then
-        state.icon_cache[key] = pixels
-        return pixels
-    end
-    state.icon_cache[key] = false
-    return nil
-end
-
 M.render = function(state, area)
     storage.load_prefs(state)
+    if not state._status_synced then
+        state._status_synced = true
+        powerd.call({ cmd = "status" })
+    end
+
     local th = state.theme or {}
     local icon_sz = math.max(16, math.min(area.w, area.h) - 6)
-    local pixels = load_widget_icon(state, icon_sz)
+    local pixels = icons.load(state, icon_sz)
 
     local btn
     if pixels then
@@ -101,18 +62,9 @@ M.left_click = function(state, _x, _y)
 end
 
 M.right_click = function(state, _x, _y)
-    local mode = state.icon_mode or "auto"
-    local m_auto = (mode == "auto") and "✓ " or "   "
-    local m_dark = (mode == "dark") and "✓ " or "   "
-    local m_light = (mode == "light") and "✓ " or "   "
-    local wid = state.widget_id or "brightness"
     return field {
         window_type = "popup_menu",
-        items = {
-            { label = m_auto .. "Иконка: Авто", action = "custom:" .. wid .. ":icon_mode:auto" },
-            { label = m_dark .. "Иконка: Тёмная тема", action = "custom:" .. wid .. ":icon_mode:dark" },
-            { label = m_light .. "Иконка: Светлая тема", action = "custom:" .. wid .. ":icon_mode:light" },
-        },
+        items = icons.icon_mode_menu(state, "brightness"),
     }
 end
 
@@ -165,7 +117,6 @@ end
 
 M.tooltip = function(state, _x, _y)
     storage.load_prefs(state)
-    powerd.call({ cmd = "status" })
     local lines = {
         string.format("Яркость: %d%%", powerd.cur_pct),
         powerd.night_on and string.format("Ночной свет: %d K", powerd.night_temp) or "Ночной свет: выкл",

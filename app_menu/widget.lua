@@ -1,5 +1,7 @@
 -- Меню приложений: нативный PopupMenu с вложенными подменю разделов.
 
+local icons = require("lib.icons")
+
 local M = {}
 
 M.size_mode = "fixed"
@@ -181,42 +183,6 @@ local function scan_applications()
     return menu_items
 end
 
-local function edge_radii(position, r)
-    if position == "top" then
-        return { tl = 0, tr = 0, br = r, bl = r }
-    elseif position == "bottom" then
-        return { tl = r, tr = r, br = 0, bl = 0 }
-    elseif position == "left" then
-        return { tl = 0, tr = r, br = r, bl = 0 }
-    elseif position == "right" then
-        return { tl = r, tr = 0, br = 0, bl = r }
-    else
-        return { tl = 0, tr = 0, br = 0, bl = 0 }
-    end
-end
-
-local function load_widget_icon(state, sz)
-    local path = state.widget_icon
-    if not path or path == "" then
-        return nil
-    end
-    if not state.icon_cache then
-        state.icon_cache = {}
-    end
-    local key = path .. "@" .. tostring(sz)
-    local cached = state.icon_cache[key]
-    if cached ~= nil then
-        return cached or nil
-    end
-    local pixels = img:load(path, sz)
-    if pixels then
-        state.icon_cache[key] = pixels
-        return pixels
-    end
-    state.icon_cache[key] = false
-    return nil
-end
-
 M.render = function(state, area)
     local th = state.theme or {}
     local bg = th.button_bg or Color.rgb(0x2E, 0x32, 0x40)
@@ -225,7 +191,7 @@ M.render = function(state, area)
     local fg = th.panel_fg or 0xFFFFFFFF
 
     local icon_sz = math.max(16, math.min(area.w, area.h) - 6)
-    local pixels = load_widget_icon(state, icon_sz)
+    local pixels = icons.load(state, icon_sz)
 
     local btn
     if pixels then
