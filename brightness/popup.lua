@@ -3,6 +3,7 @@
 local hotkeys_ui = require("brightness.hotkeys_ui")
 local powerd = require("brightness.powerd")
 local storage = require("brightness.storage")
+local theme = require("lib.theme")
 
 local M = {}
 
@@ -16,18 +17,7 @@ function M.build(state)
     state.pending_hk_action = nil
     state.pending_hk_combo = nil
 
-    local th = state.theme or {}
-    local is_dark = (state.is_dark_theme ~= false)
-    local colors = {
-        fg = th.panel_fg or (is_dark and 0xFFF2F4F8 or 0xFF181A20),
-        accent = th.accent or 0xFF5E81AC,
-        border = th.border or (is_dark and 0xFF3E4452 or 0xFFC5CBD6),
-        btn_bg = th.button_bg or (is_dark and 0xFF2E323C or 0xFFE3E7EF),
-        btn_hover = th.button_hover or (is_dark and 0xFF3B404E or 0xFFD4DAE6),
-        btn_pressed = th.button_pressed or (th.accent or 0xFF5E81AC),
-        ok_col = 0xFF4CAF50,
-        warn_col = 0xFFE57373,
-    }
+    local colors = theme.palette(state)
 
     local px, py = popup_pos_near_widget(state, POPUP_W, POPUP_H_COMPACT)
     local pad = 12

@@ -1,18 +1,18 @@
 -- Диалог настройки пользовательской иконки приложения в window_list.
 
-local group_popup = require("window_list.group_popup")
 local storage = require("window_list.storage")
+local theme = require("lib.theme")
 
 local M = {}
 
 function M.open(state, app_key, on_applied)
     local cur_path = state.custom_icons[app_key] or ""
     local draft_path = cur_path
-    local th = state.theme or {}
+    local c = theme.palette(state)
 
     local pop_w = 340
     local pop_h = 132
-    local px, py = group_popup.calc_item_popup_pos(state, 1, pop_w, pop_h)
+    local px, py = popup_pos_near_widget(state, pop_w, pop_h, 0)
 
     local function apply_new_icon(new_val)
         local trimmed = (new_val or ""):match("^%s*(.-)%s*$")
@@ -42,7 +42,7 @@ function M.open(state, app_key, on_applied)
                 h = 20,
                 bg = 0x00000000,
                 text = "Иконка для: " .. app_key,
-                text_color = th.panel_fg or 0xFFE2E6F0,
+                text_color = c.fg,
                 text_size = 12,
                 text_anchor = "topleft",
                 text_one_line = true,
@@ -66,9 +66,9 @@ function M.open(state, app_key, on_applied)
                 y = 82,
                 w = 148,
                 h = 32,
-                bg = th.accent or Color.rgb(0x36, 0x58, 0x9A),
-                bg_hover = th.button_hover or Color.rgb(0x46, 0x6E, 0xBD),
-                bg_pressed = th.button_pressed or Color.rgb(0x2B, 0x46, 0x7A),
+                bg = c.accent,
+                bg_hover = c.btn_hover,
+                bg_pressed = c.btn_pressed,
                 border_radius = 4,
                 text = "Сохранить",
                 text_color = 0xFFFFFFFF,
@@ -87,12 +87,12 @@ function M.open(state, app_key, on_applied)
                 y = 82,
                 w = 156,
                 h = 32,
-                bg = th.button_bg or Color.rgb(0x3A, 0x3E, 0x4E),
-                bg_hover = th.button_hover or Color.rgb(0x4E, 0x54, 0x68),
-                bg_pressed = th.button_pressed or Color.rgb(0x2E, 0x32, 0x40),
+                bg = c.btn_bg,
+                bg_hover = c.btn_hover,
+                bg_pressed = c.btn_pressed,
                 border_radius = 4,
                 text = "Сбросить (авто)",
-                text_color = th.panel_fg or 0xFFFFFFFF,
+                text_color = c.fg,
                 text_size = 12,
                 text_anchor = "center",
                 text_one_line = true,

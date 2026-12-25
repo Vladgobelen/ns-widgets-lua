@@ -1,6 +1,10 @@
--- Общие утилиты чтения и построчной перезаписи config.lua виджета (с игнорированием комментариев).
+-- Общие утилиты чтения и построчной перезаписи config.lua виджета + настроек темы NSDE.
 
 local M = {}
+
+local THEME_CFG_DIR = (nsde_paths and nsde_paths.config_dir)
+    or ((os.getenv("HOME") or "") .. "/.config/nsde")
+local THEME_CFG_FILE = THEME_CFG_DIR .. "/theme.json"
 
 function M.read_file(path)
     local f = io.open(path, "r")
@@ -57,6 +61,20 @@ function M.save_icon_mode(state, mode)
     if not content then return end
     content = M.upsert_key(content, "icon_mode", '"' .. mode .. '"')
     M.write_file(cfg_path, content)
+end
+
+function M.load_use_kde_theme()
+    local content = M.read_file(THEME_CFG_FILE)
+    if not content then
+        return false
+    end
+    local ok, data = pcall(json.decode, content)
+    return (ok and type(data) == "table" and data.use_kde_theme == true)
+end
+
+function M.save_use_kde_theme(enabled)
+    fs.mkdir(THEME_CFG_DIR)
+    return M.write_file(THEME_CFG_FILE, json.encode({ use_kde_theme = enabled == true }))
 end
 
 return M

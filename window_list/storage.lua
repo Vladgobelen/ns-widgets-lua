@@ -4,7 +4,8 @@ local config_io = require("lib.config_io")
 
 local M = {}
 
-local PANEL_CFG_DIR = (os.getenv("HOME") or "") .. "/.config/nspanel"
+local PANEL_CFG_DIR = (nsde_paths and nsde_paths.panel_config_dir)
+    or ((os.getenv("HOME") or "") .. "/.config/nspanel")
 local BASE_DIR = PANEL_CFG_DIR .. "/widgets/window_list"
 local CFG_FILE = BASE_DIR .. "/config.lua"
 local PIN_FILE = BASE_DIR .. "/pinned.json"
