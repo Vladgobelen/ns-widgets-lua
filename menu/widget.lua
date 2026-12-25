@@ -11,7 +11,8 @@ M.length = 0
 M.margin = 0
 M.position = "top"
 
-local THEME_CFG_DIR = (os.getenv("HOME") or "") .. "/.config/nsde"
+local THEME_CFG_DIR = (nsde_paths and nsde_paths.config_dir)
+    or ((os.getenv("HOME") or "") .. "/.config/nsde")
 local THEME_CFG_FILE = THEME_CFG_DIR .. "/theme.json"
 
 local function load_use_kde_theme()
@@ -36,10 +37,11 @@ local function save_use_kde_theme(enabled)
     return true
 end
 
-local function notify_bridge_reload_theme()
-    if socket then
+local function notify_bridge_reload_theme(state)
+    local sock = (state and state.socket) or socket
+    if sock then
         local msg = json.encode({ type = "reload_theme" })
-        socket:write(string.pack(">I4", #msg) .. msg)
+        sock:write(string.pack(">I4", #msg) .. msg)
     end
 end
 
@@ -119,7 +121,7 @@ local function open_de_settings_popup(state)
             if btn == 1 then
                 st.use_kde_theme = not (st.use_kde_theme == true)
                 save_use_kde_theme(st.use_kde_theme)
-                notify_bridge_reload_theme()
+                notify_bridge_reload_theme(st)
             end
         end,
         children = { chk_box, chk_lbl },

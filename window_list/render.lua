@@ -5,7 +5,7 @@ local icon_cache = require("window_list.icon_cache")
 
 local M = {}
 
-local function make_click_handler(item_ref)
+local function make_click_handler(item_ref, sock)
     return function(_state, _x, _y, button)
         if button ~= 1 or not item_ref then
             return true
@@ -24,15 +24,15 @@ local function make_click_handler(item_ref)
             return true
         end
 
-        if socket then
+        if sock then
             local msg = json.encode({ type = "toggle", id = target.id })
-            socket:write(string.pack(">I4", #msg) .. msg)
+            sock:write(string.pack(">I4", #msg) .. msg)
         end
         return true
     end
 end
 
-function M.build_field(state, area)
+function M.build_field(state, area, sock)
     if not state.items then state.items = grouping.build_items(state) end
 
     if state.icon_size == nil then state.icon_size = grouping.ICON_SIZE end
@@ -94,8 +94,8 @@ function M.build_field(state, area)
         local bg_pressed = th.button_pressed or Color.rgb(0x40, 0x40, 0x40)
 
         local akey = grouping.item_app_key(item)
-        local icon = icon_cache.get_pixels(state, item, akey, socket)
-        local click_cb = make_click_handler(item)
+        local icon = icon_cache.get_pixels(state, item, akey, sock)
+        local click_cb = make_click_handler(item, sock)
         local win_count = (item.group and item.group.windows) and #item.group.windows or 0
 
         local btn_children = {}

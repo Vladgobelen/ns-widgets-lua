@@ -1,4 +1,4 @@
--- Меню приложений: нативный PopupMenu с вложенными подменю разделов.
+-- Меню приложений: нативный PopupMenu с вложенными подменю разделов (данные от nsbridge).
 
 local icons = require("lib.icons")
 
@@ -8,179 +8,50 @@ M.size_mode = "fixed"
 M.length = 32
 M.margin = 0
 
-local CATEGORY_ORDER = {
-    "Интернет",
-    "Разработка",
-    "Игры",
-    "Мультимедиа",
-    "Графика",
-    "Офис",
-    "Система",
-    "Утилиты",
-    "Прочее",
-}
-
-local function get_desktop_dirs()
-    local dirs = {}
-    local seen_dir = {}
-
-    local function add_dir(d)
-        if d and d ~= "" and not seen_dir[d] then
-            seen_dir[d] = true
-            table.insert(dirs, d)
-        end
-    end
-
-    local home = os.getenv("HOME") or ""
-    if home ~= "" then
-        add_dir(home .. "/.local/share/applications")
-    end
-
-    local xdg_dirs = os.getenv("XDG_DATA_DIRS")
-    if xdg_dirs and xdg_dirs ~= "" then
-        for base in xdg_dirs:gmatch("([^:]+)") do
-            add_dir(base:gsub("/+$", "") .. "/applications")
-        end
-    end
-
-    add_dir("/usr/share/applications")
-    add_dir("/usr/local/share/applications")
-    return dirs
-end
-
-local function clean_exec(cmd)
-    cmd = cmd:gsub("%s+%%[fFuUdDnNickvm]", "")
-    cmd = cmd:gsub("^%s+", ""):gsub("%s+$", "")
-    return cmd
-end
-
-local function map_category(cats_str)
-    if not cats_str or cats_str == "" then
-        return "Прочее"
-    end
-    local c = ";" .. cats_str .. ";"
-    if c:find(";Game;") then
-        return "Игры"
-    elseif c:find(";Network;") or c:find(";WebBrowser;") or c:find(";Email;") or c:find(";InstantMessaging;") then
-        return "Интернет"
-    elseif c:find(";Development;") or c:find(";IDE;") then
-        return "Разработка"
-    elseif c:find(";AudioVideo;") or c:find(";Audio;") or c:find(";Video;") or c:find(";Player;") then
-        return "Мультимедиа"
-    elseif c:find(";Graphics;") or c:find(";Photography;") then
-        return "Графика"
-    elseif c:find(";Office;") then
-        return "Офис"
-    elseif c:find(";System;") or c:find(";Settings;") then
-        return "Система"
-    elseif c:find(";Utility;") or c:find(";FileManager;") or c:find(";TerminalEmulator;") or c:find(";TextEditor;") then
-        return "Утилиты"
-    end
-    return "Прочее"
-end
-
-local function parse_desktop_file(path)
-    local f = io.open(path, "r")
-    if not f then return nil end
-
-    local in_main = false
-    local entry_type = nil
-    local name = nil
-    local name_ru = nil
-    local exec = nil
-    local cats = nil
-    local no_display = false
-    local hidden = false
-
-    for line in f:lines() do
-        local trimmed = line:match("^%s*(.-)%s*$")
-        if trimmed:match("^%[.+%]$") then
-            in_main = (trimmed == "[Desktop Entry]")
-        elseif in_main and trimmed ~= "" and not trimmed:match("^#") then
-            local k, v = trimmed:match("^([^=]+)=(.*)$")
-            if k and v then
-                k = k:match("^%s*(.-)%s*$")
-                v = v:match("^%s*(.-)%s*$")
-                if k == "Type" then
-                    entry_type = v
-                elseif k == "Name" then
-                    name = v
-                elseif k == "Name[ru]" then
-                    name_ru = v
-                elseif k == "Exec" then
-                    exec = clean_exec(v)
-                elseif k == "Categories" then
-                    cats = v
-                elseif k == "NoDisplay" and v:lower() == "true" then
-                    no_display = true
-                elseif k == "Hidden" and v:lower() == "true" then
-                    hidden = true
-                end
-            end
-        end
-    end
-    f:close()
-
-    if entry_type ~= "Application" or no_display or hidden then
-        return nil
-    end
-    local title = (name_ru and name_ru ~= "") and name_ru or name
-    if not title or title == "" or not exec or exec == "" then
-        return nil
-    end
-    return {
-        label = title,
-        cmd = exec,
-        category = map_category(cats),
-    }
-end
-
-local function scan_applications()
-    local grouped = {}
-    for _, cat in ipairs(CATEGORY_ORDER) do
-        grouped[cat] = {}
-    end
-
-    local seen = {}
-    for _, dir in ipairs(get_desktop_dirs()) do
-        local p = io.popen('find -L "' .. dir .. '" -maxdepth 3 -name "*.desktop" 2>/dev/null')
-        if p then
-            for filepath in p:lines() do
-                local fname = filepath:match("([^/]+)$") or filepath
-                if not seen[fname] then
-                    seen[fname] = true
-                    local item = parse_desktop_file(filepath)
-                    if item then
-                        table.insert(grouped[item.category], item)
-                    end
-                end
-            end
-            p:close()
-        end
-    end
-
+local function build_menu_from_apps(categories)
     local menu_items = {}
-    for _, cat in ipairs(CATEGORY_ORDER) do
-        local list = grouped[cat]
-        if #list > 0 then
-            table.sort(list, function(a, b)
-                return a.label:lower() < b.label:lower()
-            end)
+    for _, cat in ipairs(categories or {}) do
+        local apps = cat.apps or {}
+        if cat.label and #apps > 0 then
             local sub = {}
-            for _, app in ipairs(list) do
-                table.insert(sub, {
-                    label = app.label,
-                    action = "run:" .. app.cmd,
+            for _, app in ipairs(apps) do
+                if app.label and app.cmd and app.cmd ~= "" then
+                    table.insert(sub, {
+                        label = app.label,
+                        action = "run:" .. app.cmd,
+                    })
+                end
+            end
+            if #sub > 0 then
+                table.insert(menu_items, {
+                    label = cat.label,
+                    submenu = sub,
                 })
             end
-            table.insert(menu_items, {
-                label = cat,
-                submenu = sub,
-            })
         end
     end
-
     return menu_items
+end
+
+local function send_refresh_apps(state)
+    local sock = (state and state.socket) or socket
+    if sock then
+        local payload = json.encode({ type = "refresh_apps" })
+        sock:write(string.pack(">I4", #payload) .. payload)
+    end
+end
+
+M.on_socket_ready = function(state)
+    local sock = (state and state.socket) or socket
+    if not sock then return end
+
+    local frames = sock:read()
+    for _, frame in ipairs(frames) do
+        local ok, data = pcall(json.decode, frame)
+        if ok and data and data.type == "apps" then
+            state.menu_items = build_menu_from_apps(data.data)
+        end
+    end
 end
 
 M.render = function(state, area)
@@ -227,13 +98,10 @@ M.render = function(state, area)
 end
 
 M.left_click = function(state, _x, _y)
-    if not state.menu_items or #state.menu_items == 0 then
-        state.menu_items = scan_applications()
-    end
-
     local items = state.menu_items
-    if #items == 0 then
-        items = { { label = "Приложения не найдены", action = "" } }
+    if not items or #items == 0 then
+        send_refresh_apps(state)
+        items = { { label = "Загрузка списка...", action = "" } }
     end
 
     local pos = state.panel_position or "top"
@@ -246,7 +114,7 @@ M.left_click = function(state, _x, _y)
 end
 
 M.right_click = function(state, _x, _y)
-    state.menu_items = scan_applications()
+    send_refresh_apps(state)
     return nil
 end
 

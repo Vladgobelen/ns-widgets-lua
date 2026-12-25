@@ -1,4 +1,4 @@
--- Единый резолвер иконок window_list поверх кэша nsbridge (~/.cache/nsbridge/icons) и пользовательских иконок.
+-- Единый резолвер иконок window_list поверх кэша nsbridge и пользовательских иконок.
 
 local M = {}
 
@@ -12,6 +12,9 @@ local function sanitize_key(key)
 end
 
 local function bridge_cache_base()
+    if nsde_paths and nsde_paths.icons_cache_dir and nsde_paths.icons_cache_dir ~= "" then
+        return nsde_paths.icons_cache_dir
+    end
     local xdg = os.getenv("XDG_CACHE_HOME")
     if xdg and xdg ~= "" then
         return xdg .. "/nsbridge/icons"

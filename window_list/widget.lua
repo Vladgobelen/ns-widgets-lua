@@ -126,7 +126,7 @@ end
 
 M.render = function(state, area)
     ensure_state_init(state)
-    return render.build_field(state, area)
+    return render.build_field(state, area, socket)
 end
 
 M.tooltip = function(state, x, y)
