@@ -81,8 +81,9 @@ local function index_at(state, vertical, x, y)
     return index
 end
 
-local function send_tray_click(item, btn, rx, ry)
-    if not item or not socket then return end
+local function send_tray_click(state, item, btn, rx, ry)
+    local sock = (state and state.socket) or socket
+    if not item or not sock then return end
     local msg = json.encode({
         type = "tray_click",
         dest = item.dest,
@@ -91,14 +92,15 @@ local function send_tray_click(item, btn, rx, ry)
         x = rx or 0,
         y = ry or 0,
     })
-    socket:write(string.pack(">I4", #msg) .. msg)
+    sock:write(string.pack(">I4", #msg) .. msg)
 end
 
 M.on_socket_ready = function(state)
     if not state.icons then state.icons = {} end
-    if not socket then return end
+    local sock = (state and state.socket) or socket
+    if not sock then return end
 
-    local frames = socket:read()
+    local frames = sock:read()
     for _, frame in ipairs(frames) do
         local ok, data = pcall(json.decode, frame)
         if ok and data and data.type == "tray" then
@@ -117,20 +119,9 @@ M.on_socket_ready = function(state)
                 end
                 state.items = new_items
                 apply_length(state, new_items)
+                collectgarbage("step", 32)
             end
         end
-    end
-end
-
-local function make_click_handler(item_ref)
-    return function(_state, _x, _y, button)
-        if not item_ref then
-            return true
-        end
-        if button == 1 or button == 2 then
-            send_tray_click(item_ref, button, 0, 0)
-        end
-        return true
     end
 end
 
@@ -174,7 +165,6 @@ M.render = function(state, area)
         local bg_pressed = th.button_pressed or Color.rgb(0x40, 0x40, 0x40)
 
         local icon = ensure_icon(state, item)
-        local click_cb = make_click_handler(item)
 
         local child
         if icon then
@@ -186,7 +176,6 @@ M.render = function(state, area)
                 border_radius = 3,
                 image = { w = size, h = size, pixels = icon },
                 layer = 2,
-                on_click = click_cb,
             }
         else
             local label = "?"
@@ -206,7 +195,6 @@ M.render = function(state, area)
                 text_fit = true,
                 text_fit_padding = 2,
                 layer = 2,
-                on_click = click_cb,
             }
         end
         table.insert(children, child)
@@ -236,6 +224,26 @@ M.tooltip = function(state, x, y)
         return nil
     end
     return lines
+end
+
+M.left_click = function(state, x, y, root_x, root_y)
+    local vertical = state.vertical or false
+    local index = index_at(state, vertical, x, y)
+    if not index then return nil end
+    local item = state.items[index]
+    if not item then return nil end
+    send_tray_click(state, item, 1, root_x or 0, root_y or 0)
+    return nil
+end
+
+M.middle_click = function(state, x, y, root_x, root_y)
+    local vertical = state.vertical or false
+    local index = index_at(state, vertical, x, y)
+    if not index then return nil end
+    local item = state.items[index]
+    if not item then return nil end
+    send_tray_click(state, item, 2, root_x or 0, root_y or 0)
+    return nil
 end
 
 M.right_click = function(state, x, y, root_x, root_y)
@@ -282,10 +290,10 @@ M.on_custom_action = function(state, msg)
     local rx = tonumber(rx_s) or 0
     local ry = tonumber(ry_s) or 0
     if act == "activate" then
-        send_tray_click(item, 1, rx, ry)
+        send_tray_click(state, item, 1, rx, ry)
         return true
     elseif act == "context" then
-        send_tray_click(item, 3, rx, ry)
+        send_tray_click(state, item, 3, rx, ry)
         return true
     end
     return false
