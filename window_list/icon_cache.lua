@@ -7,17 +7,12 @@ local ICON_CACHE_DIR = PANEL_CFG_DIR .. "/icons_cache"
 local ICON_MAP_FILE = ICON_CACHE_DIR .. "/index.json"
 
 local function ensure_cache_dir()
-    os.execute('mkdir -p "' .. ICON_CACHE_DIR .. '"')
+    fs.mkdir(ICON_CACHE_DIR)
 end
 
 local function file_exists(path)
     if not path or path == "" then return false end
-    local f = io.open(path, "r")
-    if f then
-        f:close()
-        return true
-    end
-    return false
+    return fs.exists(path)
 end
 
 local function sanitize_key(key)
@@ -80,7 +75,7 @@ function M.clear_disk_cache(state)
     state.cached_icon_map = {}
     state.requested_icons = {}
     state.icons = {}
-    os.execute('rm -rf "' .. ICON_CACHE_DIR .. '"')
+    fs.remove(ICON_CACHE_DIR)
 end
 
 local function request_resolve(state, sock, key)
@@ -100,7 +95,6 @@ end
 function M.resolve_item_path(state, item, akey, sock)
     local custom = state.custom_icons or {}
 
-    -- 1. Пользовательская иконка
     if akey ~= "" and custom[akey] and custom[akey] ~= "" then
         return custom[akey]
     end
@@ -108,13 +102,11 @@ function M.resolve_item_path(state, item, akey, sock)
         return custom[item.key]
     end
 
-    -- 2. Локальный кэш в ~/.config/nspanel/icons_cache
     local local_map = state.cached_icon_map or {}
     if akey ~= "" and local_map[akey] and file_exists(local_map[akey]) then
         return local_map[akey]
     end
 
-    -- 3. Иконка открытого окна (сохраняем в ~/.config/nspanel/icons_cache при первом появлении)
     if item and item.group and item.group.windows then
         for _, w in ipairs(item.group.windows) do
             if w.icon_path and w.icon_path ~= "" and file_exists(w.icon_path) then
@@ -133,7 +125,6 @@ function M.resolve_item_path(state, item, akey, sock)
         return item.icon_path
     end
 
-    -- 4. Триггер: запрашиваем у моста только при необходимости
     if akey ~= "" then
         request_resolve(state, sock, akey)
     end

@@ -61,49 +61,23 @@ local function ensure_icon(state, item)
     return nil
 end
 
-local function state_icon_size()
-    local st = M._state
-    return (st and st.icon_size) or ICON_SIZE
-end
-
-local function state_icon_gap()
-    local st = M._state
-    return (st and st.icon_gap) or ICON_GAP
-end
-
-local function icon_x(area, vertical, index)
-    local size = state_icon_size()
-    local gap = state_icon_gap()
-    if vertical then
-        return area.x + math.floor((area.w - size) / 2)
-    end
-    return area.x + (index - 1) * (size + gap)
-end
-
-local function icon_y(area, vertical, index)
-    local size = state_icon_size()
-    local gap = state_icon_gap()
-    if vertical then
-        return area.y + (index - 1) * (size + gap)
-    end
-    return area.y + math.floor((area.h - size) / 2)
-end
-
 local function index_at(state, vertical, x, y)
     if not state.items then return nil end
     local n = #state.items
-    if n == 0 then return nil end
+    if n == 0 or x < 0 or y < 0 then return nil end
     local size = state.icon_size or ICON_SIZE
     local gap = state.icon_gap or ICON_GAP
     local step = size + gap
+    local limit = n * step
     local index
     if vertical then
+        if y >= limit then return nil end
         index = math.floor(y / step) + 1
     else
+        if x >= limit then return nil end
         index = math.floor(x / step) + 1
     end
-    if index > n then index = n end
-    if index < 1 then index = 1 end
+    if index > n or index < 1 then return nil end
     return index
 end
 
@@ -176,16 +150,16 @@ M.render = function(state, area)
     local vertical = area.h > area.w
     state.vertical = vertical
     state.area = area
-    M._state = state
 
     local size = state.icon_size
+    local gap = state.icon_gap
     local items = state.items or {}
     local th = state.theme or {}
 
     local children = {}
     for i, item in ipairs(items) do
-        local btn_x = icon_x(area, vertical, i) - area.x
-        local btn_y = icon_y(area, vertical, i) - area.y
+        local btn_x = vertical and math.floor((area.w - size) / 2) or (i - 1) * (size + gap)
+        local btn_y = vertical and (i - 1) * (size + gap) or math.floor((area.h - size) / 2)
         if vertical then
             if btn_y + size > area.h then break end
         else
@@ -251,7 +225,6 @@ end
 
 M.tooltip = function(state, x, y)
     local vertical = state.vertical or false
-    if x < 0 or y < 0 then return nil end
     local index = index_at(state, vertical, x, y)
     if not index then return nil end
     local item = state.items[index]
@@ -284,21 +257,14 @@ local function edge_radii(position, r)
     end
 end
 
-local function current_position(state)
-    local pos = state and state.panel_position or nil
-    if pos == nil or pos == "" then pos = "top" end
-    return pos
-end
-
 M.right_click = function(state, x, y)
     local vertical = state.vertical or false
-    if not state.items then return nil end
     local index = index_at(state, vertical, x, y)
     if not index then return nil end
     local item = state.items[index]
     if not item then return nil end
 
-    local pos = current_position(state)
+    local pos = state.panel_position or "top"
     local items = {
         { label = "Контекстное меню", action = "context:" .. index },
         { label = "Закрыть", action = "close:" .. index },

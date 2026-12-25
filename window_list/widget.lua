@@ -130,6 +130,17 @@ M.on_custom_action = function(state, msg)
         rebuild_state_items(state)
         return true
     end
+    local ids_json = msg:match("^close_group:(.+)$")
+    if ids_json and socket then
+        local ok, ids = pcall(json.decode, ids_json)
+        if ok and type(ids) == "table" then
+            for _, id in ipairs(ids) do
+                local payload = json.encode({ type = "close", id = id })
+                socket:write(string.pack(">I4", #payload) .. payload)
+            end
+        end
+        return true
+    end
     local app_key = msg:match("^edit_icon:(.+)$")
     if app_key then
         return popups.open_icon_config_popup(state, app_key, function()

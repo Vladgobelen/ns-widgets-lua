@@ -7,7 +7,7 @@ M.margin = 1
 local POPUP_W = 240
 local POPUP_H = 64
 
-local function exec(cmd)
+local function exec_read(cmd)
     local f = io.popen(cmd)
     if not f then return nil end
     local out = f:read("*a")
@@ -15,8 +15,12 @@ local function exec(cmd)
     return out
 end
 
+local function exec_bg(cmd)
+    os.execute(cmd .. " >/dev/null 2>&1 &")
+end
+
 local function get_volume()
-    local out = exec("wpctl get-volume @DEFAULT_AUDIO_SINK@")
+    local out = exec_read("wpctl get-volume @DEFAULT_AUDIO_SINK@")
     if not out then return 0, false end
     local vol = out:match("Volume:%s*([%d%.]+)")
     if vol then
@@ -27,52 +31,44 @@ end
 
 local function set_volume(percent)
     percent = math.max(0, math.min(100, math.floor(percent + 0.5)))
-    exec(string.format("wpctl set-volume @DEFAULT_AUDIO_SINK@ %d%%", percent))
+    exec_bg(string.format("wpctl set-volume @DEFAULT_AUDIO_SINK@ %d%%", percent))
     return percent
 end
 
-local function set_volume_delta(delta)
-    local sign = delta > 0 and "+" or "-"
-    exec(string.format("wpctl set-volume @DEFAULT_AUDIO_SINK@ %d%%%s",
-        math.abs(delta), sign))
-end
-
-local function file_exists(path)
-    if not path or path == "" then return false end
-    local f = io.open(path, "r")
-    if f then
-        f:close()
-        return true
+local function save_icon_mode(state, mode)
+    state.icon_mode = mode
+    local dir = state.widget_dir
+    if not dir or dir == "" then return end
+    local cfg_path = dir .. "/config.lua"
+    local f = io.open(cfg_path, "r")
+    if not f then return end
+    local content = f:read("*a") or ""
+    f:close()
+    if content:find("icon_mode%s*=") then
+        content = content:gsub('(icon_mode%s*=%s*)"[^"]*"', '%1"' .. mode .. '"', 1)
+    else
+        content = content:gsub("}%s*$", '    icon_mode = "' .. mode .. '",\n}')
     end
-    return false
+    local out = io.open(cfg_path, "w")
+    if out then
+        out:write(content)
+        out:close()
+    end
 end
 
 local function resolve_icon_path(state)
     local dir = state.widget_dir
     local mode = state.icon_mode or "auto"
-    local is_dark = state.is_dark_theme
-    if is_dark == nil then
-        local th = state.theme or {}
-        local bg = th.panel_bg
-        if type(bg) == "number" then
-            local r = (bg >> 16) & 0xFF
-            local g = (bg >> 8) & 0xFF
-            local b = bg & 0xFF
-            local luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
-            is_dark = (luma < 128.0)
-        else
-            is_dark = true
-        end
-    end
+    local is_dark = (state.is_dark_theme ~= false)
 
     if dir and dir ~= "" then
         local use_dark = (mode == "dark") or (mode == "auto" and is_dark)
         local candidate = use_dark and (dir .. "/icon_dark.png") or (dir .. "/icon_light.png")
-        if file_exists(candidate) then
+        if fs.exists(candidate) then
             return candidate
         end
         local fallback = dir .. "/icon.png"
-        if file_exists(fallback) then
+        if fs.exists(fallback) then
             return fallback
         end
     end
@@ -103,37 +99,6 @@ local function load_widget_icon(state, sz)
     end
     state.icon_cache[key] = false
     return nil
-end
-
-local function calc_popup_pos(state, pop_w, pop_h)
-    local pos = state.panel_position or "top"
-    local wx = state.screen_x or 0
-    local wy = state.screen_y or 0
-    local ww = state.screen_w or 28
-    local wh = state.screen_h or 28
-    local sw = state.screen_total_w or 1920
-    local sh = state.screen_total_h or 1080
-
-    local px, py
-    if pos == "top" then
-        px = wx + math.floor((ww - pop_w) / 2)
-        py = wy + wh + 4
-    elseif pos == "bottom" then
-        px = wx + math.floor((ww - pop_w) / 2)
-        py = wy - pop_h - 4
-    elseif pos == "left" then
-        px = wx + ww + 4
-        py = wy + math.floor((wh - pop_h) / 2)
-    else
-        px = wx - pop_w - 4
-        py = wy + math.floor((wh - pop_h) / 2)
-    end
-
-    if px + pop_w > sw then px = math.max(0, sw - pop_w) end
-    if py + pop_h > sh then py = math.max(0, sh - pop_h) end
-    if px < 0 then px = 0 end
-    if py < 0 then py = 0 end
-    return px, py
 end
 
 M.render = function(state, area)
@@ -178,7 +143,7 @@ end
 local function open_popup(state)
     state.volume, state.muted = get_volume()
     local th = state.theme or {}
-    local px, py = calc_popup_pos(state, POPUP_W, POPUP_H)
+    local px, py = popup_pos_near_widget(state, POPUP_W, POPUP_H)
     local slider_desc = slider {
         x = 10, y = 12,
         w = POPUP_W - 20, h = 40,
@@ -209,16 +174,43 @@ M.left_click = function(state, _x, _y)
     return open_popup(state)
 end
 
+M.right_click = function(state, _x, _y)
+    local mode = state.icon_mode or "auto"
+    local m_auto = (mode == "auto") and "✓ " or "   "
+    local m_dark = (mode == "dark") and "✓ " or "   "
+    local m_light = (mode == "light") and "✓ " or "   "
+    local wid = state.widget_id or "volume"
+    return field {
+        window_type = "popup_menu",
+        items = {
+            { label = m_auto .. "Иконка: Авто", action = "custom:" .. wid .. ":icon_mode:auto" },
+            { label = m_dark .. "Иконка: Тёмная тема", action = "custom:" .. wid .. ":icon_mode:dark" },
+            { label = m_light .. "Иконка: Светлая тема", action = "custom:" .. wid .. ":icon_mode:light" },
+        },
+    }
+end
+
+M.on_custom_action = function(state, msg)
+    local mode = msg:match("^icon_mode:(%a+)$")
+    if mode then
+        save_icon_mode(state, mode)
+        return true
+    end
+    return false
+end
+
 M.on_scroll = function(state, _x, _y, direction)
-    set_volume_delta(direction * 5)
-    state.volume, state.muted = get_volume()
+    if state.volume == nil then
+        state.volume, state.muted = get_volume()
+    end
+    local next_vol = math.max(0, math.min(100, (state.volume or 0) + direction * 5))
+    state.volume = set_volume(next_vol)
+    state.muted = false
     return true
 end
 
 M.tooltip = function(state)
-    if state.volume == nil then
-        state.volume, state.muted = get_volume()
-    end
+    state.volume, state.muted = get_volume()
     return { "Громкость: " .. (state.volume or 0) .. "%" }
 end
 

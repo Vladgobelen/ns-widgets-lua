@@ -1,7 +1,8 @@
 #!/bin/bash
 # update.sh — обновление Lua-виджетов.
-# Если виджета нет — устанавливает его полностью (config.lua + widget.lua).
-# Если виджет уже есть — обновляет только widget.lua, не трогая config.lua.
+# Если виджета нет — копирует его целиком.
+# Если виджет уже есть — обновляет все .lua-файлы (кроме config.lua) и ассеты (иконки),
+# сохраняя пользовательский config.lua и .json-файлы состояния.
 
 set -e
 
@@ -16,25 +17,19 @@ for widget_dir in "$SCRIPT_DIR"/*/; do
     [ "$name" = "." ] && continue
 
     if [ ! -d "$TARGET/$name" ]; then
-        # Виджета нет — устанавливаем полностью.
         echo "Installing '$name' (new)..."
         mkdir -p "$TARGET/$name"
-        if [ -f "$widget_dir/config.lua" ]; then
-            cp -v "$widget_dir/config.lua" "$TARGET/$name/config.lua"
-        fi
-        if [ -f "$widget_dir/widget.lua" ]; then
-            cp -v "$widget_dir/widget.lua" "$TARGET/$name/widget.lua"
-        fi
+        cp -rv "$widget_dir"* "$TARGET/$name/"
     else
-        # Виджет уже есть — обновляем только widget.lua.
-        if [ -f "$widget_dir/widget.lua" ]; then
-            echo "Updating '$name/widget.lua'..."
-            cp -v "$widget_dir/widget.lua" "$TARGET/$name/widget.lua"
-        else
-            echo "Skipping '$name' (no widget.lua)"
-        fi
+        echo "Updating '$name'..."
+        find "$widget_dir" -type f ! -name "config.lua" ! -name "*.json" | while read -r src; do
+            rel="${src#$widget_dir}"
+            dst="$TARGET/$name/$rel"
+            mkdir -p "$(dirname "$dst")"
+            cp -v "$src" "$dst"
+        done
     fi
 done
 
-echo "Done. New widgets installed, existing widgets updated (configs untouched)."
+echo "Done. All widget Lua modules updated (user configs and JSON state untouched)."
 echo "Restart nspanel to apply."
