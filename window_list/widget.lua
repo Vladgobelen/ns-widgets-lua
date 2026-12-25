@@ -26,7 +26,7 @@ end
 local function ensure_state_init(state)
     if state.group_windows == nil then state.group_windows = storage.load_group_setting() end
     if not state.custom_icons then state.custom_icons = storage.load_custom_icons() end
-    if not state.cached_icon_map then state.cached_icon_map = icon_cache.load_index() end
+    if not state.resolved_paths then state.resolved_paths = {} end
     if not state.requested_icons then state.requested_icons = {} end
     if not state.pinned then state.pinned = storage.load_pinned() end
     if not state.icons then state.icons = {} end
@@ -50,12 +50,12 @@ M.on_socket_ready = function(state)
                 local key = data.key
                 local path = data.icon_path
                 if key and path and path ~= "" then
-                    icon_cache.store_icon(state, key, path)
+                    state.resolved_paths[key] = path
                     state.icons = {}
                     rebuild_state_items(state)
                 end
             elseif data.type == "theme" then
-                icon_cache.clear_disk_cache(state)
+                icon_cache.clear_memory_cache(state)
                 rebuild_state_items(state)
             end
         end

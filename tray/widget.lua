@@ -81,6 +81,19 @@ local function index_at(state, vertical, x, y)
     return index
 end
 
+local function send_tray_click(item, btn, rx, ry)
+    if not item or not socket then return end
+    local msg = json.encode({
+        type = "tray_click",
+        dest = item.dest,
+        path = item.path,
+        button = btn,
+        x = rx or 0,
+        y = ry or 0,
+    })
+    socket:write(string.pack(">I4", #msg) .. msg)
+end
+
 M.on_socket_ready = function(state)
     if not state.icons then state.icons = {} end
     if not socket then return end
@@ -114,26 +127,8 @@ local function make_click_handler(item_ref)
         if not item_ref then
             return true
         end
-
-        local btn = 1
-        if button == 1 then
-            btn = 1
-        elseif button == 3 then
-            btn = 3
-        else
-            return true
-        end
-
-        if socket then
-            local msg = json.encode({
-                type = "tray_click",
-                dest = item_ref.dest,
-                path = item_ref.path,
-                button = btn,
-                x = 0,
-                y = 0,
-            })
-            socket:write(string.pack(">I4", #msg) .. msg)
+        if button == 1 or button == 2 then
+            send_tray_click(item_ref, button, 0, 0)
         end
         return true
     end
@@ -243,21 +238,7 @@ M.tooltip = function(state, x, y)
     return lines
 end
 
-local function edge_radii(position, r)
-    if position == "top" then
-        return { tl = 0, tr = 0, br = r, bl = r }
-    elseif position == "bottom" then
-        return { tl = r, tr = r, br = 0, bl = 0 }
-    elseif position == "left" then
-        return { tl = 0, tr = r, br = r, bl = 0 }
-    elseif position == "right" then
-        return { tl = r, tr = 0, br = 0, bl = r }
-    else
-        return { tl = 0, tr = 0, br = 0, bl = 0 }
-    end
-end
-
-M.right_click = function(state, x, y)
+M.right_click = function(state, x, y, root_x, root_y)
     local vertical = state.vertical or false
     local index = index_at(state, vertical, x, y)
     if not index then return nil end
@@ -265,9 +246,19 @@ M.right_click = function(state, x, y)
     if not item then return nil end
 
     local pos = state.panel_position or "top"
+    local wid = state.widget_id or "tray"
+    local rx = root_x or 0
+    local ry = root_y or 0
+
     local items = {
-        { label = "Контекстное меню", action = "context:" .. index },
-        { label = "Закрыть", action = "close:" .. index },
+        {
+            label = "Открыть",
+            action = string.format("custom:%s:activate:%d:%d:%d", wid, index, rx, ry),
+        },
+        {
+            label = "Контекстное меню",
+            action = string.format("custom:%s:context:%d:%d:%d", wid, index, rx, ry),
+        },
     }
 
     return field {
@@ -276,6 +267,28 @@ M.right_click = function(state, x, y)
         item_radius = edge_radii(pos, 4),
         items = items,
     }
+end
+
+M.on_custom_action = function(state, msg)
+    local act, idx_s, rx_s, ry_s = msg:match("^(%a+):(%d+):([%-]?%d+):([%-]?%d+)$")
+    local idx = tonumber(idx_s)
+    if not act or not idx or not state.items then
+        return false
+    end
+    local item = state.items[idx]
+    if not item then
+        return false
+    end
+    local rx = tonumber(rx_s) or 0
+    local ry = tonumber(ry_s) or 0
+    if act == "activate" then
+        send_tray_click(item, 1, rx, ry)
+        return true
+    elseif act == "context" then
+        send_tray_click(item, 3, rx, ry)
+        return true
+    end
+    return false
 end
 
 return M

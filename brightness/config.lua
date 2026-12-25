@@ -2,7 +2,7 @@ return {
     id = "brightness",
     type = "lua",
     side = "right",
-    priority = 22,
+    priority = 4,
     enabled = true,
     tooltip_enabled = true,
     margin = 1,
