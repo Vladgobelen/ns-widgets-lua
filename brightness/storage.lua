@@ -30,6 +30,22 @@ function M.save_prefs(state)
         content = content:gsub("}%s*$", "    " .. hk_block .. ",\n}")
     end
 
+    local ignored_lines = {}
+    for name, is_ignored in pairs(state.ignored_devices or {}) do
+        if is_ignored then
+            table.insert(ignored_lines, string.format("        %q,", name))
+        end
+    end
+    table.sort(ignored_lines)
+    local ign_block = "ignored_devices = {\n"
+        .. (#ignored_lines > 0 and (table.concat(ignored_lines, "\n") .. "\n") or "")
+        .. "    }"
+    if content:find("ignored_devices%s*=%s*%b{}") then
+        content = content:gsub("ignored_devices%s*=%s*%b{}", ign_block, 1)
+    else
+        content = content:gsub("}%s*$", "    " .. ign_block .. ",\n}")
+    end
+
     config_io.write_file(cfg_path, content)
 end
 
@@ -54,7 +70,25 @@ function M.load_prefs(state)
             state.hotkeys[act] = val
         end
     end
+
+    state.ignored_devices = {}
+    local ign_body = content:match("ignored_devices%s*=%s*(%b{})")
+    if ign_body then
+        for dev_name in ign_body:gmatch("\"([^\"]+)\"") do
+            state.ignored_devices[dev_name] = true
+        end
+    end
+
     powerd.apply_gamma()
+end
+
+function M.sync_ignored_to_daemon(state)
+    if not state.ignored_devices then return end
+    for name, is_ignored in pairs(state.ignored_devices) do
+        if is_ignored then
+            powerd.call({ cmd = "set_device", name = name, enabled = false })
+        end
+    end
 end
 
 return M

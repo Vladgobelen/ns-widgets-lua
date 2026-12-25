@@ -12,6 +12,7 @@ M.mpv_on = false
 M.daemon_pid = nil
 M.cpu_temp_c = nil
 M.cpu_freq_mhz = nil
+M.devices = {}
 
 function M.clamp(v, lo, hi)
     if v < lo then return lo end
@@ -38,6 +39,7 @@ function M.call(tbl)
     if type(data.brightness) == "number" then M.cur_pct = M.snap5(data.brightness) end
     if type(data.inhibit) == "boolean" then M.inhibit_on = data.inhibit end
     if type(data.mpv) == "boolean" then M.mpv_on = data.mpv end
+    if type(data.devices) == "table" then M.devices = data.devices end
     M.cpu_temp_c = (type(data.temp_c) == "number") and data.temp_c or nil
     M.cpu_freq_mhz = (type(data.freq_mhz) == "number") and data.freq_mhz or nil
     M.daemon_pid = (type(data.pid) == "number") and data.pid or nil

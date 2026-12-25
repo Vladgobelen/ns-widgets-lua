@@ -1,4 +1,4 @@
--- Всплывающее окно управления яркостью, ночным светом и блокировкой сна.
+-- Всплывающее окно управления яркостью, ночным светом, блокировкой сна и устройствами ввода.
 
 local hotkeys_ui = require("brightness.hotkeys_ui")
 local powerd = require("brightness.powerd")
@@ -8,18 +8,24 @@ local theme = require("lib.theme")
 local M = {}
 
 local POPUP_W = 300
-local POPUP_H_COMPACT = 304
-local POPUP_H_CONFIRM = 334
+
+local function kind_ru(kind)
+    if kind == "keyboard" then return "клавиатура"
+    elseif kind == "mouse" then return "мышь"
+    elseif kind == "touchpad" then return "тачпад"
+    end
+    return kind or ""
+end
 
 function M.build(state)
     powerd.call({ cmd = "status" })
     state.capturing_hotkey = ""
     state.pending_hk_action = nil
     state.pending_hk_combo = nil
+    if not state.ignored_devices then state.ignored_devices = {} end
 
     local colors = theme.palette(state)
 
-    local px, py = popup_pos_near_widget(state, POPUP_W, POPUP_H_COMPACT)
     local pad = 12
     local inner_w = POPUP_W - pad * 2
     local y = pad
@@ -143,6 +149,76 @@ function M.build(state)
     table.insert(kids, btn_inhibit)
     y = y + 32
 
+    local devs = powerd.devices or {}
+    if #devs > 0 then
+        table.insert(kids, field {
+            x = pad, y = y, w = inner_w, h = 18,
+            bg = 0x00000000,
+            text = "Будить экран от устройств:",
+            text_color = colors.fg,
+            text_size = 11,
+            text_anchor = "topleft",
+            text_one_line = true,
+        })
+        y = y + 20
+
+        for _, dev in ipairs(devs) do
+            local d_name = dev.name or ""
+            local d_kind = kind_ru(dev.kind)
+            local is_en = (dev.enabled ~= false) and not state.ignored_devices[d_name]
+
+            local chk = field {
+                x = 6, y = 4, w = 16, h = 16,
+                bg = is_en and colors.accent or colors.btn_bg,
+                border = colors.border,
+                border_width = 1,
+                border_radius = 3,
+                text = is_en and "✓" or "",
+                text_color = 0xFFFFFFFF,
+                text_size = 11,
+                text_anchor = "center",
+                text_one_line = true,
+            }
+
+            local lbl_dev = field {
+                x = 28, y = 0, w = inner_w - 34, h = 24,
+                bg = 0x00000000,
+                text = string.format("%s (%s)", d_name, d_kind),
+                text_color = colors.fg,
+                text_size = 11,
+                text_anchor = "topleft",
+                text_one_line = true,
+            }
+
+            local row_dev = field {
+                x = pad, y = y, w = inner_w, h = 24,
+                bg = colors.btn_bg,
+                bg_hover = colors.btn_hover,
+                bg_pressed = colors.btn_pressed,
+                border = colors.border,
+                border_width = 1,
+                border_radius = 4,
+                closes_popup = false,
+                children = { chk, lbl_dev },
+                on_click = function(st, _cx, _cy, btn)
+                    if btn == 1 then
+                        local next_en = not is_en
+                        is_en = next_en
+                        if not st.ignored_devices then st.ignored_devices = {} end
+                        st.ignored_devices[d_name] = (not next_en) or nil
+                        powerd.call({ cmd = "set_device", name = d_name, enabled = next_en })
+                        storage.save_prefs(st)
+                        chk.bg = next_en and colors.accent or colors.btn_bg
+                        chk.text = next_en and "✓" or ""
+                    end
+                end,
+            }
+            table.insert(kids, row_dev)
+            y = y + 26
+        end
+        y = y + 4
+    end
+
     local refresh_hk_buttons, status_y = hotkeys_ui.append(
         state,
         kids,
@@ -151,10 +227,13 @@ function M.build(state)
         function(is_confirm, next_status_y)
             if lbl_status then lbl_status.y = next_status_y end
             if popup_tbl then
-                popup_tbl.h = is_confirm and POPUP_H_CONFIRM or POPUP_H_COMPACT
+                popup_tbl.h = next_status_y + 26
             end
         end
     )
+
+    local pop_h_compact = status_y + 26
+    local px, py = popup_pos_near_widget(state, POPUP_W, pop_h_compact)
 
     local status_txt = powerd.daemon_pid
         and string.format("ns_powerd: PID %d", powerd.daemon_pid)
@@ -176,7 +255,7 @@ function M.build(state)
 
     popup_tbl = field {
         window_type = "popup",
-        x = px, y = py, w = POPUP_W, h = POPUP_H_COMPACT,
+        x = px, y = py, w = POPUP_W, h = pop_h_compact,
         clamp_to_screen = true,
         children = kids,
         on_hotkey_captured = function(st, act, combo)

@@ -15,6 +15,7 @@ M.render = function(state, area)
     storage.load_prefs(state)
     if not state._status_synced then
         state._status_synced = true
+        storage.sync_ignored_to_daemon(state)
         powerd.call({ cmd = "status" })
     end
 
