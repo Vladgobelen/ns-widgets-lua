@@ -1,4 +1,4 @@
--- Отрисовка кнопок приложений/окон и счётчиков окон для window_list.
+-- Отрисовка кнопок приложений/окон, индикаторов состояния и счётчиков окон для window_list.
 
 local grouping = require("window_list.grouping")
 local icon_cache = require("window_list.icon_cache")
@@ -79,9 +79,10 @@ function M.build_field(state, area, sock)
             end
         end
 
+        local is_closed = (item.group == nil)
         local bg
-        if item.group == nil then
-            bg = th.panel_bg or Color.rgb(0x18, 0x18, 0x18)
+        if is_closed then
+            bg = 0x00000000
         elseif item.group.has_active then
             bg = th.accent or Color.rgb(0x80, 0x80, 0x80)
         elseif item.group.all_hidden then
@@ -99,6 +100,42 @@ function M.build_field(state, area, sock)
         local win_count = (item.group and item.group.windows) and #item.group.windows or 0
 
         local btn_children = {}
+
+        -- Индикатор запущенного приложения (отсутствует у закрытых)
+        if not is_closed then
+            local ind_col
+            if item.group.has_active then
+                ind_col = 0xFFFFFFFF
+            elseif item.group.all_hidden then
+                ind_col = th.border or 0xFF888888
+            else
+                ind_col = th.accent or 0xFF6888C0
+            end
+
+            local ind_w, ind_h, ind_x, ind_y
+            if vertical then
+                ind_w = 2
+                ind_h = math.max(8, math.floor(cell_h * 0.45))
+                ind_x = (pos == "left") and 1 or (cell_w - 3)
+                ind_y = math.floor((cell_h - ind_h) / 2)
+            else
+                ind_w = math.max(8, math.floor(cell_w * 0.45))
+                ind_h = 2
+                ind_x = math.floor((cell_w - ind_w) / 2)
+                ind_y = (pos == "top") and 1 or (cell_h - 3)
+            end
+
+            table.insert(btn_children, field {
+                x = ind_x,
+                y = ind_y,
+                w = ind_w,
+                h = ind_h,
+                bg = ind_col,
+                border_radius = 1,
+                layer = 3,
+            })
+        end
+
         if state.group_windows and win_count > 1 then
             table.insert(btn_children, field {
                 x = cell_w - 13,
@@ -123,6 +160,7 @@ function M.build_field(state, area, sock)
                 bg = bg,
                 bg_hover = bg_hover,
                 bg_pressed = bg_pressed,
+                alpha = is_closed and 0.45 or 1.0,
                 border_radius = 4,
                 image = { w = icon_sz, h = icon_sz, pixels = icon },
                 layer = 2,
@@ -135,6 +173,7 @@ function M.build_field(state, area, sock)
                 bg = bg,
                 bg_hover = bg_hover,
                 bg_pressed = bg_pressed,
+                alpha = is_closed and 0.50 or 1.0,
                 border_radius = 4,
                 text = item.label or "?",
                 text_color = th.panel_fg or 0xFFFFFFFF,
