@@ -15,10 +15,21 @@ function M.read_file(path)
 end
 
 function M.write_file(path, text)
-    local f = io.open(path, "w")
+    local tmp = path .. ".tmp"
+    local f = io.open(tmp, "w")
     if not f then return false end
-    f:write(text)
+    local ok_write = f:write(text)
+    f:flush()
     f:close()
+    if not ok_write then
+        os.remove(tmp)
+        return false
+    end
+    local ok_ren = os.rename(tmp, path)
+    if not ok_ren then
+        os.remove(tmp)
+        return false
+    end
     return true
 end
 
@@ -58,7 +69,7 @@ function M.save_icon_mode(state, mode)
     if not dir or dir == "" then return end
     local cfg_path = dir .. "/config.lua"
     local content = M.read_file(cfg_path)
-    if not content then return end
+    if not content or content == "" then return end
     content = M.upsert_key(content, "icon_mode", '"' .. mode .. '"')
     M.write_file(cfg_path, content)
 end
