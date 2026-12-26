@@ -1,4 +1,4 @@
--- Виджет «Экран и Ночной свет»: рендер иконки, события мыши, хоткеи и тултип.
+-- Виджет «Экран и Ночной свет»: рендер иконки, события мыши, хоткеи, тултип и отслеживание mpv.
 
 local icons = require("lib.icons")
 local popup = require("brightness.popup")
@@ -11,12 +11,54 @@ M.size_mode = "fixed"
 M.length = 28
 M.margin = 1
 
+local function detect_mpv(windows)
+    for _, w in ipairs(windows or {}) do
+        if w.is_hidden ~= true then
+            local cls = string.lower(tostring(w.class or ""))
+            local inst = string.lower(tostring(w.instance or ""))
+            local exe = string.lower(tostring(w.exe_path or ""))
+            local akey = string.lower(tostring(w.app_key or ""))
+            local title = string.lower(tostring(w.title or ""))
+            if cls == "mpv"
+                or inst == "mpv"
+                or exe:match("/mpv$")
+                or akey:match("/mpv$")
+                or akey == "class:mpv"
+                or title:match("%- mpv$") then
+                return "mpv"
+            end
+        end
+    end
+    return nil
+end
+
+M.on_timer = function(state)
+    storage.load_prefs(state)
+    return powerd.on_timer_tick()
+end
+
+M.on_socket_ready = function(state)
+    storage.load_prefs(state)
+    if not socket then
+        return
+    end
+
+    local frames = socket:read()
+    for _, frame in ipairs(frames) do
+        local ok, data = pcall(json.decode, frame)
+        if ok and type(data) == "table" and data.type == "windows" then
+            local wins = data.data or {}
+            powerd.set_auto_inhibit(detect_mpv(wins))
+        end
+    end
+end
+
 M.render = function(state, area)
     storage.load_prefs(state)
     if not state._status_synced then
         state._status_synced = true
-        storage.sync_ignored_to_daemon(state)
         powerd.call({ cmd = "status" })
+        powerd.ensure_idle_daemon(timer)
     end
 
     local th = state.theme or {}
@@ -92,6 +134,7 @@ M.on_scroll = function(state, _x, _y, dir)
     if not powerd.call({ cmd = "step_brightness", delta = step }) then
         powerd.cur_pct = powerd.snap5(powerd.cur_pct + step)
     end
+    powerd.on_user_brightness_change()
     return true
 end
 
@@ -101,11 +144,13 @@ M.on_hotkey = function(state, name)
         if not powerd.call({ cmd = "step_brightness", delta = 5 }) then
             powerd.cur_pct = powerd.snap5(powerd.cur_pct + 5)
         end
+        powerd.on_user_brightness_change()
         return true
     elseif name == "brightness_down" then
         if not powerd.call({ cmd = "step_brightness", delta = -5 }) then
             powerd.cur_pct = powerd.snap5(powerd.cur_pct - 5)
         end
+        powerd.on_user_brightness_change()
         return true
     elseif name == "night_toggle" then
         powerd.night_on = not powerd.night_on
@@ -131,8 +176,10 @@ M.tooltip = function(state, _x, _y)
             info = info .. string.format(" • CPU %d°C", powerd.cpu_temp_c)
         end
         table.insert(lines, info)
-        if powerd.inhibit_on or powerd.mpv_on then
-            table.insert(lines, "Сон заблокирован: " .. (powerd.mpv_on and "mpv" or "ручной режим"))
+        if powerd.inhibit_on then
+            table.insert(lines, "Сон заблокирован (ручной режим)")
+        elseif powerd.auto_inhibit_reason then
+            table.insert(lines, "Сон заблокирован (" .. tostring(powerd.auto_inhibit_reason) .. ")")
         end
     else
         table.insert(lines, "ns_powerd: не запущен")

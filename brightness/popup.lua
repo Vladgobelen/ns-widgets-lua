@@ -1,4 +1,4 @@
--- Всплывающее окно управления яркостью, ночным светом, блокировкой сна и устройствами ввода.
+-- Всплывающее окно управления яркостью, ночным светом, таймаутом сна и хоткеями.
 
 local hotkeys_ui = require("brightness.hotkeys_ui")
 local powerd = require("brightness.powerd")
@@ -8,13 +8,22 @@ local theme = require("lib.theme")
 local M = {}
 
 local POPUP_W = 300
+local TIMEOUT_PRESETS = { 1, 10, 30, 60, 120, 300, 600 }
 
-local function kind_ru(kind)
-    if kind == "keyboard" then return "клавиатура"
-    elseif kind == "mouse" then return "мышь"
-    elseif kind == "touchpad" then return "тачпад"
+local function next_timeout(cur)
+    for i, v in ipairs(TIMEOUT_PRESETS) do
+        if v == cur then
+            return TIMEOUT_PRESETS[(i % #TIMEOUT_PRESETS) + 1]
+        end
     end
-    return kind or ""
+    return 60
+end
+
+local function format_timeout(sec)
+    if sec < 60 then
+        return string.format("%d сек", sec)
+    end
+    return string.format("%d мин", math.floor(sec / 60))
 end
 
 function M.build(state)
@@ -22,7 +31,6 @@ function M.build(state)
     state.capturing_hotkey = ""
     state.pending_hk_action = nil
     state.pending_hk_combo = nil
-    if not state.ignored_devices then state.ignored_devices = {} end
 
     local colors = theme.palette(state)
 
@@ -55,6 +63,7 @@ function M.build(state)
             if pct ~= powerd.cur_pct then
                 powerd.cur_pct = pct
                 powerd.call({ cmd = "set_brightness", pct = pct })
+                powerd.on_user_brightness_change()
                 lbl_bright.text = string.format("Яркость экрана: %d%%", powerd.cur_pct)
             end
         end,
@@ -138,8 +147,8 @@ function M.build(state)
         closes_popup = false,
         on_click = function(_st, _cx, _cy, btn)
             if btn == 1 then
-                local next_val = not powerd.inhibit_on
-                powerd.call({ cmd = "set_inhibit", enabled = next_val })
+                powerd.inhibit_on = not powerd.inhibit_on
+                storage.save_prefs(state)
                 btn_inhibit.bg = powerd.inhibit_on and colors.accent or colors.btn_bg
                 btn_inhibit.text_color = powerd.inhibit_on and 0xFFFFFFFF or colors.fg
                 btn_inhibit.text = powerd.inhibit_on and "Не гасить экран: ВКЛ" or "Не гасить экран: ВЫКЛ"
@@ -147,84 +156,40 @@ function M.build(state)
         end,
     }
     table.insert(kids, btn_inhibit)
+    y = y + 30
+
+    local btn_timeout
+    btn_timeout = field {
+        x = pad, y = y, w = inner_w, h = 26,
+        bg = colors.btn_bg,
+        bg_hover = colors.btn_hover,
+        bg_pressed = colors.btn_pressed,
+        border = colors.border,
+        border_width = 1,
+        border_radius = 5,
+        text = "Гасить экран через: " .. format_timeout(powerd.idle_timeout_sec),
+        text_color = colors.fg,
+        text_size = 12,
+        text_anchor = "center",
+        text_one_line = true,
+        closes_popup = false,
+        on_click = function(st, _cx, _cy, btn)
+            if btn == 1 then
+                powerd.idle_timeout_sec = next_timeout(powerd.idle_timeout_sec)
+                storage.save_prefs(st)
+                btn_timeout.text = "Гасить экран через: " .. format_timeout(powerd.idle_timeout_sec)
+            end
+        end,
+    }
+    table.insert(kids, btn_timeout)
     y = y + 32
-
-    local devs = powerd.devices or {}
-    if #devs > 0 then
-        table.insert(kids, field {
-            x = pad, y = y, w = inner_w, h = 18,
-            bg = 0x00000000,
-            text = "Будить экран от устройств:",
-            text_color = colors.fg,
-            text_size = 11,
-            text_anchor = "topleft",
-            text_one_line = true,
-        })
-        y = y + 20
-
-        for _, dev in ipairs(devs) do
-            local d_name = dev.name or ""
-            local d_kind = kind_ru(dev.kind)
-            local is_en = (dev.enabled ~= false) and not state.ignored_devices[d_name]
-
-            local chk = field {
-                x = 6, y = 4, w = 16, h = 16,
-                bg = is_en and colors.accent or colors.btn_bg,
-                border = colors.border,
-                border_width = 1,
-                border_radius = 3,
-                text = is_en and "✓" or "",
-                text_color = 0xFFFFFFFF,
-                text_size = 11,
-                text_anchor = "center",
-                text_one_line = true,
-            }
-
-            local lbl_dev = field {
-                x = 28, y = 0, w = inner_w - 34, h = 24,
-                bg = 0x00000000,
-                text = string.format("%s (%s)", d_name, d_kind),
-                text_color = colors.fg,
-                text_size = 11,
-                text_anchor = "topleft",
-                text_one_line = true,
-            }
-
-            local row_dev = field {
-                x = pad, y = y, w = inner_w, h = 24,
-                bg = colors.btn_bg,
-                bg_hover = colors.btn_hover,
-                bg_pressed = colors.btn_pressed,
-                border = colors.border,
-                border_width = 1,
-                border_radius = 4,
-                closes_popup = false,
-                children = { chk, lbl_dev },
-                on_click = function(st, _cx, _cy, btn)
-                    if btn == 1 then
-                        local next_en = not is_en
-                        is_en = next_en
-                        if not st.ignored_devices then st.ignored_devices = {} end
-                        st.ignored_devices[d_name] = (not next_en) or nil
-                        powerd.call({ cmd = "set_device", name = d_name, enabled = next_en })
-                        storage.save_prefs(st)
-                        chk.bg = next_en and colors.accent or colors.btn_bg
-                        chk.text = next_en and "✓" or ""
-                    end
-                end,
-            }
-            table.insert(kids, row_dev)
-            y = y + 26
-        end
-        y = y + 4
-    end
 
     local refresh_hk_buttons, status_y = hotkeys_ui.append(
         state,
         kids,
         { pad = pad, inner_w = inner_w, y = y },
         colors,
-        function(is_confirm, next_status_y)
+        function(_is_confirm, next_status_y)
             if lbl_status then lbl_status.y = next_status_y end
             if popup_tbl then
                 popup_tbl.h = next_status_y + 26

@@ -1,4 +1,4 @@
--- Чтение и сохранение настроек виджета brightness в prefs.json (без перезаписи config.lua).
+-- Чтение и сохранение настроек виджета brightness в prefs.json.
 
 local config_io = require("lib.config_io")
 local powerd = require("brightness.powerd")
@@ -20,56 +20,20 @@ function M.save_prefs(state)
     if not path then return end
 
     local hks = state.hotkeys or {}
-    local ignored_list = {}
-    for name, is_ignored in pairs(state.ignored_devices or {}) do
-        if is_ignored then
-            table.insert(ignored_list, name)
-        end
-    end
-    table.sort(ignored_list)
-
     local payload = {
         night_enabled = powerd.night_on == true,
         night_temp = math.floor(powerd.night_temp or 4500),
+        idle_timeout_sec = math.floor(powerd.idle_timeout_sec or 60),
+        inhibit_on = powerd.inhibit_on == true,
         hotkeys = {
             brightness_up = hks.brightness_up or "",
             brightness_down = hks.brightness_down or "",
             night_toggle = hks.night_toggle or "",
         },
-        ignored_devices = ignored_list,
     }
 
     config_io.write_file(path, json.encode(payload))
-end
-
-local function load_legacy_from_config(state, dir)
-    local content = config_io.read_file(dir .. "/config.lua")
-    if not content then return end
-
-    local ne = content:match("night_enabled%s*=%s*(%a+)")
-    powerd.night_on = (ne == "true")
-
-    local nt = tonumber(content:match("night_temp%s*=%s*(%d+)") or "")
-    if nt and nt >= 2500 and nt <= 6500 then
-        powerd.night_temp = nt
-    end
-
-    if not state.hotkeys then
-        state.hotkeys = {}
-    end
-    for act, val in content:gmatch("([%w_]+)%s*=%s*\"([^\"]*)\"") do
-        if act == "brightness_up" or act == "brightness_down" or act == "night_toggle" then
-            state.hotkeys[act] = val
-        end
-    end
-
-    state.ignored_devices = {}
-    local ign_body = content:match("ignored_devices%s*=%s*(%b{})")
-    if ign_body then
-        for dev_name in ign_body:gmatch("\"([^\"]+)\"") do
-            state.ignored_devices[dev_name] = true
-        end
-    end
+    powerd.sync_idle_config()
 end
 
 function M.load_prefs(state)
@@ -90,6 +54,12 @@ function M.load_prefs(state)
             if type(data.night_temp) == "number" and data.night_temp >= 2500 and data.night_temp <= 6500 then
                 powerd.night_temp = math.floor(data.night_temp)
             end
+            if type(data.idle_timeout_sec) == "number" and data.idle_timeout_sec >= 1 then
+                powerd.idle_timeout_sec = math.floor(data.idle_timeout_sec)
+            end
+            if type(data.inhibit_on) == "boolean" then
+                powerd.inhibit_on = data.inhibit_on
+            end
             if not state.hotkeys then
                 state.hotkeys = {}
             end
@@ -100,31 +70,14 @@ function M.load_prefs(state)
                     end
                 end
             end
-            state.ignored_devices = {}
-            if type(data.ignored_devices) == "table" then
-                for _, dev_name in ipairs(data.ignored_devices) do
-                    if type(dev_name) == "string" and dev_name ~= "" then
-                        state.ignored_devices[dev_name] = true
-                    end
-                end
-            end
             powerd.apply_gamma()
+            powerd.sync_idle_config()
             return
         end
     end
 
-    load_legacy_from_config(state, dir)
     M.save_prefs(state)
     powerd.apply_gamma()
-end
-
-function M.sync_ignored_to_daemon(state)
-    if not state.ignored_devices then return end
-    for name, is_ignored in pairs(state.ignored_devices) do
-        if is_ignored then
-            powerd.call({ cmd = "set_device", name = name, enabled = false })
-        end
-    end
 end
 
 return M
