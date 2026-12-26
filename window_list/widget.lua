@@ -1,8 +1,11 @@
--- Виджет списка окон: точка входа, IPC-события, управление скрытием в таскбаре и тултип.
+-- Виджет списка окон: точка входа, IPC-события, закрепление, DnD-фокус и тултип.
 
+local context_menu = require("window_list.context_menu")
+local group_popup = require("window_list.group_popup")
 local grouping = require("window_list.grouping")
 local icon_cache = require("window_list.icon_cache")
-local popups = require("window_list.popups")
+local icon_dialog = require("window_list.icon_dialog")
+local pin_dialog = require("window_list.pin_dialog")
 local render = require("window_list.render")
 local storage = require("window_list.storage")
 
@@ -18,6 +21,15 @@ local function send_skip_taskbar(win_id, skip)
         type = "set_skip_taskbar",
         id = win_id,
         skip = skip == true,
+    })
+    socket:write(string.pack(">I4", #payload) .. payload)
+end
+
+local function send_activate_window(win_id)
+    if not socket or not win_id then return end
+    local payload = json.encode({
+        type = "activate",
+        id = win_id,
     })
     socket:write(string.pack(">I4", #payload) .. payload)
 end
@@ -101,7 +113,7 @@ M.left_click = function(state, x, y)
             return field { window_type = "close_popup" }
         end
         state.open_group_key = item.key
-        return popups.build_group_popup(state, item, idx, socket)
+        return group_popup.build(state, item, idx, socket)
     end
 
     state.open_group_key = nil
@@ -110,11 +122,12 @@ end
 
 M.right_click = function(state, x, y)
     ensure_state_init(state)
-    local vertical = state.vertical or false
+    local pos = state.panel_position or "top"
+    local vertical = (pos == "left" or pos == "right")
     if not state.items then return nil end
     local index = grouping.index_at(state, vertical, x, y)
     local item = index and state.items[index] or nil
-    return popups.build_context_menu(state, item)
+    return context_menu.build(state, item, index)
 end
 
 M.on_custom_action = function(state, msg)
@@ -126,6 +139,53 @@ M.on_custom_action = function(state, msg)
         rebuild_state_items(state)
         return true
     end
+
+    local dnd_x_s, dnd_y_s = msg:match("^dnd_hover:(%-?%d+):(%-?%d+)$")
+    if dnd_x_s and dnd_y_s then
+        local dx = tonumber(dnd_x_s) or -1
+        local dy = tonumber(dnd_y_s) or -1
+        local pos = state.panel_position or "top"
+        local vertical = (pos == "left" or pos == "right")
+        local idx = grouping.index_at(state, vertical, dx, dy)
+        local item = idx and state.items and state.items[idx] or nil
+        if item and item.group then
+            local target = grouping.first_visible_window(item.group)
+                or grouping.first_window(item.group)
+            if target and target.id then
+                send_activate_window(target.id)
+            end
+        end
+        return false
+    end
+
+    local pin_idx_s = msg:match("^pin_dialog:(%d+)$")
+    if pin_idx_s then
+        local idx = tonumber(pin_idx_s)
+        local item = idx and state.items and state.items[idx] or nil
+        if item then
+            return pin_dialog.open(state, item, function()
+                rebuild_state_items(state)
+            end)
+        end
+        return false
+    end
+
+    local unpin_idx_s = msg:match("^unpin_item:(%d+)$")
+    if unpin_idx_s then
+        local idx = tonumber(unpin_idx_s)
+        local item = idx and state.items and state.items[idx] or nil
+        if item then
+            local p_idx = grouping.find_pinned_index(state.pinned, item)
+            if p_idx then
+                table.remove(state.pinned, p_idx)
+                storage.save_pinned(state.pinned)
+                rebuild_state_items(state)
+                return true
+            end
+        end
+        return false
+    end
+
     local hide_key = msg:match("^hide_app:(.+)$")
     if hide_key then
         state.hidden_apps[hide_key] = true
@@ -163,7 +223,7 @@ M.on_custom_action = function(state, msg)
     end
     local app_key = msg:match("^edit_icon:(.+)$")
     if app_key then
-        return popups.open_icon_config_popup(state, app_key, function()
+        return icon_dialog.open(state, app_key, function()
             rebuild_state_items(state)
         end)
     end
@@ -193,8 +253,10 @@ M.tooltip = function(state, x, y)
     if not item then return nil end
 
     if item.group == nil then
-        local lines = { item.label .. " (закрыто)" }
-        if item.cmd then lines[2] = item.cmd end
+        local lines = { item.label .. " (закреплено)" }
+        if item.cmd and item.cmd ~= "" then
+            lines[2] = item.cmd
+        end
         return lines
     end
 

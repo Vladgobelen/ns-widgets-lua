@@ -37,12 +37,31 @@ local function build_unhide_submenu(state)
     return sub
 end
 
-function M.build(state, item)
+function M.build(state, item, idx)
     local pos = state.panel_position or "top"
     local items = {}
 
     if item then
         local akey = grouping.item_app_key(item)
+        local pin_idx = grouping.find_pinned_index(state.pinned, item)
+
+        if idx then
+            table.insert(items, {
+                label = pin_idx and "Настроить закрепление..." or "Закрепить на панели...",
+                on_click = function()
+                    if panel then panel:dispatch("window_list", "pin_dialog:" .. tostring(idx)) end
+                end,
+            })
+            if pin_idx then
+                table.insert(items, {
+                    label = "Открепить от панели",
+                    on_click = function()
+                        if panel then panel:dispatch("window_list", "unpin_item:" .. tostring(idx)) end
+                    end,
+                })
+            end
+        end
+
         if akey ~= "" then
             table.insert(items, {
                 label = "Настроить иконку...",

@@ -118,25 +118,81 @@ function M.windows_equal(a, b)
     return true
 end
 
+local function normalize_target(str)
+    if not str or str == "" then return "" end
+    local s = str:match("^%s*(.-)%s*$") or ""
+    if s:sub(1, 6):lower() == "class:" then
+        s = s:sub(7)
+    end
+    return s:lower()
+end
+
+local function group_matches_pinned(p, g)
+    local target_raw = (p.match_key and p.match_key ~= "") and p.match_key or p.key
+    if not target_raw or target_raw == "" then
+        return false
+    end
+
+    local akey = g.app_key or g.key or ""
+    if akey == target_raw then
+        return true
+    end
+
+    local want = normalize_target(target_raw)
+    if want == "" then
+        return false
+    end
+
+    if normalize_target(akey) == want then
+        return true
+    end
+
+    for _, w in ipairs(g.windows or {}) do
+        if w.exe_path and w.exe_path ~= "" then
+            if w.exe_path == target_raw or w.exe_path:lower() == want then
+                return true
+            end
+            local base = w.exe_path:match("([^/]+)$") or ""
+            if base:lower() == want then
+                return true
+            end
+        end
+        if w.class and w.class ~= "" and w.class:lower() == want then
+            return true
+        end
+        if w.instance and w.instance ~= "" and w.instance:lower() == want then
+            return true
+        end
+    end
+
+    return false
+end
+
 local function match_pinned_groups(p, groups, used_keys)
     local matched = {}
     for _, g in ipairs(groups) do
-        if not used_keys[g.key] then
-            local akey = g.app_key or g.key
-            if akey == p.key then
-                table.insert(matched, g)
-            elseif p.key and p.key:sub(1, 6) == "class:" then
-                local want_cls = p.key:sub(7):lower()
-                for _, w in ipairs(g.windows or {}) do
-                    if w.class and w.class:lower() == want_cls then
-                        table.insert(matched, g)
-                        break
-                    end
-                end
-            end
+        if not used_keys[g.key] and group_matches_pinned(p, g) then
+            table.insert(matched, g)
         end
     end
     return matched
+end
+
+function M.find_pinned_index(pinned_list, item)
+    if not pinned_list or not item then return nil end
+    local akey = M.item_app_key(item)
+    for i, p in ipairs(pinned_list) do
+        if item.pinned_index == i then
+            return i
+        end
+        if (p.key and p.key == akey) or (p.match_key and p.match_key == akey) then
+            return i
+        end
+        if item.group and group_matches_pinned(p, item.group) then
+            return i
+        end
+    end
+    return nil
 end
 
 function M.build_items(state)
@@ -146,27 +202,37 @@ function M.build_items(state)
     local items = {}
     local seen = {}
 
-    for _, p in ipairs(pinned) do
-        if not hidden_apps[p.key] then
+    for p_idx, p in ipairs(pinned) do
+        local target_key = (p.match_key and p.match_key ~= "") and p.match_key or p.key
+        if target_key and not hidden_apps[target_key] then
             local live_list = match_pinned_groups(p, groups, seen)
             if #live_list == 0 then
+                local lbl = p.label
+                if not lbl or lbl == "" then
+                    local base = target_key:gsub("^class:", ""):match("([^/]+)$") or target_key
+                    lbl = base:sub(1, 1):upper()
+                end
                 table.insert(items, {
-                    key = p.key,
-                    app_key = p.key,
-                    label = p.label or "?",
+                    key = target_key,
+                    app_key = target_key,
+                    label = lbl,
                     group = nil,
                     cmd = p.cmd,
                     icon_path = p.icon_path,
+                    pinned = true,
+                    pinned_index = p_idx,
                 })
             else
                 for _, live in ipairs(live_list) do
                     table.insert(items, {
                         key = live.key,
-                        app_key = live.app_key or p.key,
-                        label = p.label or live.label or "?",
+                        app_key = live.app_key or target_key,
+                        label = (p.label and p.label ~= "") and p.label or live.label or "?",
                         group = live,
                         cmd = p.cmd,
                         icon_path = p.icon_path,
+                        pinned = true,
+                        pinned_index = p_idx,
                     })
                     seen[live.key] = true
                 end
@@ -183,6 +249,7 @@ function M.build_items(state)
                 group = g,
                 cmd = nil,
                 icon_path = nil,
+                pinned = false,
             })
             seen[g.key] = true
         end

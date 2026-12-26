@@ -13,7 +13,7 @@ local function make_click_handler(item_ref, sock)
 
         if item_ref.group == nil then
             if item_ref.cmd and item_ref.cmd ~= "" then
-                os.execute(item_ref.cmd .. " &")
+                os.execute(item_ref.cmd .. " >/dev/null 2>&1 &")
             end
             return true
         end

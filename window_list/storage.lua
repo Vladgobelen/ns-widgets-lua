@@ -35,6 +35,7 @@ function M.load_custom_icons()
 end
 
 function M.save_custom_icons(tbl)
+    fs.mkdir(BASE_DIR)
     return config_io.write_file(ICONS_FILE, json.encode(tbl))
 end
 
@@ -44,6 +45,11 @@ function M.load_pinned()
     local ok, data = pcall(json.decode, content)
     if ok and type(data) == "table" then return data end
     return {}
+end
+
+function M.save_pinned(list)
+    fs.mkdir(BASE_DIR)
+    return config_io.write_file(PIN_FILE, json.encode(list or {}))
 end
 
 function M.load_hidden_apps()
