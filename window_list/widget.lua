@@ -96,6 +96,10 @@ M.on_socket_ready = function(state)
     end
 end
 
+M.on_overlay_closed = function(state)
+    state.open_group_key = nil
+end
+
 M.left_click = function(state, x, y)
     ensure_state_init(state)
     local pos = state.panel_position or "top"
@@ -140,6 +144,11 @@ M.on_custom_action = function(state, msg)
         return true
     end
 
+    if msg == "dnd_leave" then
+        state.last_dnd_slot = nil
+        return false
+    end
+
     local dnd_x_s, dnd_y_s = msg:match("^dnd_hover:(%-?%d+):(%-?%d+)$")
     if dnd_x_s and dnd_y_s then
         local dx = tonumber(dnd_x_s) or -1
@@ -151,9 +160,14 @@ M.on_custom_action = function(state, msg)
         if item and item.group then
             local target = grouping.first_visible_window(item.group)
                 or grouping.first_window(item.group)
-            if target and target.id then
-                send_activate_window(target.id)
+            local target_id = target and target.id or nil
+            local slot_key = tostring(idx) .. ":" .. tostring(target_id or "")
+            if target_id and state.last_dnd_slot ~= slot_key then
+                state.last_dnd_slot = slot_key
+                send_activate_window(target_id)
             end
+        else
+            state.last_dnd_slot = nil
         end
         return false
     end
