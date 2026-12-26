@@ -1,4 +1,4 @@
--- Виджет списка окон: точка входа, IPC-события, клики и тултип.
+-- Виджет списка окон: точка входа, IPC-события, управление скрытием в таскбаре и тултип.
 
 local grouping = require("window_list.grouping")
 local icon_cache = require("window_list.icon_cache")
@@ -11,6 +11,26 @@ local M = {}
 M.size_mode = "fixed"
 M.length = 32
 M.margin = 0
+
+local function send_skip_taskbar(win_id, skip)
+    if not socket then return end
+    local payload = json.encode({
+        type = "set_skip_taskbar",
+        id = win_id,
+        skip = skip == true,
+    })
+    socket:write(string.pack(">I4", #payload) .. payload)
+end
+
+local function sync_hidden_state_to_bridge(state)
+    local hidden_apps = state.hidden_apps or {}
+    for _, w in ipairs(state.raw_windows or {}) do
+        local akey = grouping.app_group_key(w)
+        if akey ~= "" and hidden_apps[akey] == true and w.skip_taskbar ~= true then
+            send_skip_taskbar(w.id, true)
+        end
+    end
+end
 
 local function rebuild_state_items(state)
     local items = grouping.build_items(state)
@@ -26,6 +46,7 @@ end
 local function ensure_state_init(state)
     if state.group_windows == nil then state.group_windows = storage.load_group_setting() end
     if not state.custom_icons then state.custom_icons = storage.load_custom_icons() end
+    if not state.hidden_apps then state.hidden_apps = storage.load_hidden_apps() end
     if not state.resolved_paths then state.resolved_paths = {} end
     if not state.requested_icons then state.requested_icons = {} end
     if not state.pinned then state.pinned = storage.load_pinned() end
@@ -44,6 +65,7 @@ M.on_socket_ready = function(state)
                 local new_windows = data.data or {}
                 if not grouping.windows_equal(state.raw_windows, new_windows) then
                     state.raw_windows = new_windows
+                    sync_hidden_state_to_bridge(state)
                     rebuild_state_items(state)
                 end
             elseif data.type == "icon_resolved" then
@@ -101,6 +123,30 @@ M.on_custom_action = function(state, msg)
         state.group_windows = not state.group_windows
         state.open_group_key = nil
         storage.save_group_setting(state.group_windows)
+        rebuild_state_items(state)
+        return true
+    end
+    local hide_key = msg:match("^hide_app:(.+)$")
+    if hide_key then
+        state.hidden_apps[hide_key] = true
+        storage.save_hidden_apps(state.hidden_apps)
+        for _, w in ipairs(state.raw_windows or {}) do
+            if grouping.app_group_key(w) == hide_key then
+                send_skip_taskbar(w.id, true)
+            end
+        end
+        rebuild_state_items(state)
+        return true
+    end
+    local unhide_key = msg:match("^unhide_app:(.+)$")
+    if unhide_key then
+        state.hidden_apps[unhide_key] = nil
+        storage.save_hidden_apps(state.hidden_apps)
+        for _, w in ipairs(state.raw_windows or {}) do
+            if grouping.app_group_key(w) == unhide_key then
+                send_skip_taskbar(w.id, false)
+            end
+        end
         rebuild_state_items(state)
         return true
     end

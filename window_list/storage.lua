@@ -10,6 +10,7 @@ local BASE_DIR = PANEL_CFG_DIR .. "/widgets/window_list"
 local CFG_FILE = BASE_DIR .. "/config.lua"
 local PIN_FILE = BASE_DIR .. "/pinned.json"
 local ICONS_FILE = BASE_DIR .. "/custom_icons.json"
+local HIDDEN_FILE = BASE_DIR .. "/hidden_apps.json"
 
 function M.load_group_setting()
     local content = config_io.read_file(CFG_FILE)
@@ -43,6 +44,19 @@ function M.load_pinned()
     local ok, data = pcall(json.decode, content)
     if ok and type(data) == "table" then return data end
     return {}
+end
+
+function M.load_hidden_apps()
+    local content = config_io.read_file(HIDDEN_FILE)
+    if not content then return {} end
+    local ok, data = pcall(json.decode, content)
+    if ok and type(data) == "table" then return data end
+    return {}
+end
+
+function M.save_hidden_apps(tbl)
+    fs.mkdir(BASE_DIR)
+    return config_io.write_file(HIDDEN_FILE, json.encode(tbl))
 end
 
 return M

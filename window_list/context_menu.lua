@@ -14,6 +14,29 @@ local function group_window_ids(group)
     return ids
 end
 
+local function short_app_label(akey)
+    local base = akey:match("([^/]+)$") or akey
+    base = base:gsub("^class:", "")
+    return base
+end
+
+local function build_unhide_submenu(state)
+    local hidden_apps = state.hidden_apps or {}
+    local sub = {}
+    for akey, is_hidden in pairs(hidden_apps) do
+        if is_hidden and akey ~= "" then
+            table.insert(sub, {
+                label = "Показать: " .. short_app_label(akey),
+                on_click = function()
+                    if panel then panel:dispatch("window_list", "unhide_app:" .. akey) end
+                end,
+            })
+        end
+    end
+    table.sort(sub, function(a, b) return a.label < b.label end)
+    return sub
+end
+
 function M.build(state, item)
     local pos = state.panel_position or "top"
     local items = {}
@@ -27,6 +50,14 @@ function M.build(state, item)
                     if panel then panel:dispatch("window_list", "edit_icon:" .. akey) end
                 end,
             })
+            if not akey:match("^id:") then
+                table.insert(items, {
+                    label = "Скрывать в панели задач",
+                    on_click = function()
+                        if panel then panel:dispatch("window_list", "hide_app:" .. akey) end
+                    end,
+                })
+            end
         end
 
         if item.group ~= nil then
@@ -56,6 +87,14 @@ function M.build(state, item)
             if panel then panel:dispatch("window_list", "toggle_group_windows") end
         end,
     })
+
+    local hidden_sub = build_unhide_submenu(state)
+    if #hidden_sub > 0 then
+        table.insert(items, {
+            label = "Скрытые в панели задач (" .. #hidden_sub .. ")",
+            submenu = hidden_sub,
+        })
+    end
 
     table.insert(items, { separator = true })
     panel_menu.append_panel_items(state, items)

@@ -7,7 +7,9 @@ M.ICON_GAP = 4
 M.MIN_LENGTH = 32
 
 function M.app_group_key(win)
-    if win.exe_path and win.exe_path ~= "" then
+    if win.app_key and win.app_key ~= "" then
+        return win.app_key
+    elseif win.exe_path and win.exe_path ~= "" then
         return win.exe_path
     elseif win.class and win.class ~= "" then
         return "class:" .. win.class
@@ -35,19 +37,32 @@ local function win_label(w)
     return "?"
 end
 
-local function effective_groups(raw_windows, do_group)
+local function is_window_hidden_from_taskbar(w, hidden_apps)
+    if w.skip_taskbar == true then
+        return true
+    end
+    local akey = M.app_group_key(w)
+    if akey ~= "" and hidden_apps and hidden_apps[akey] == true then
+        return true
+    end
+    return false
+end
+
+local function effective_groups(raw_windows, do_group, hidden_apps)
     if not do_group then
         local single_list = {}
         for _, w in ipairs(raw_windows or {}) do
-            local akey = M.app_group_key(w)
-            table.insert(single_list, {
-                key = "win:" .. tostring(w.id),
-                app_key = akey,
-                label = win_label(w),
-                windows = { w },
-                has_active = w.is_active == true,
-                all_hidden = w.is_hidden == true,
-            })
+            if not is_window_hidden_from_taskbar(w, hidden_apps) then
+                local akey = M.app_group_key(w)
+                table.insert(single_list, {
+                    key = "win:" .. tostring(w.id),
+                    app_key = akey,
+                    label = win_label(w),
+                    windows = { w },
+                    has_active = w.is_active == true,
+                    all_hidden = w.is_hidden == true,
+                })
+            end
         end
         table.sort(single_list, function(a, b)
             return (a.windows[1].id or 0) < (b.windows[1].id or 0)
@@ -59,23 +74,25 @@ local function effective_groups(raw_windows, do_group)
     local order = {}
 
     for _, w in ipairs(raw_windows or {}) do
-        local akey = M.app_group_key(w)
-        local grp = by_app[akey]
-        if not grp then
-            grp = {
-                key = akey,
-                app_key = akey,
-                label = win_label(w),
-                windows = {},
-                has_active = false,
-                all_hidden = true,
-            }
-            by_app[akey] = grp
-            table.insert(order, grp)
+        if not is_window_hidden_from_taskbar(w, hidden_apps) then
+            local akey = M.app_group_key(w)
+            local grp = by_app[akey]
+            if not grp then
+                grp = {
+                    key = akey,
+                    app_key = akey,
+                    label = win_label(w),
+                    windows = {},
+                    has_active = false,
+                    all_hidden = true,
+                }
+                by_app[akey] = grp
+                table.insert(order, grp)
+            end
+            if w.is_active then grp.has_active = true end
+            if not w.is_hidden then grp.all_hidden = false end
+            table.insert(grp.windows, w)
         end
-        if w.is_active then grp.has_active = true end
-        if not w.is_hidden then grp.all_hidden = false end
-        table.insert(grp.windows, w)
     end
 
     return order
@@ -87,11 +104,13 @@ function M.windows_equal(a, b)
     for i = 1, #a do
         local x, y = a[i], b[i]
         if x.id ~= y.id
+            or x.app_key ~= y.app_key
             or x.title ~= y.title
             or x.class ~= y.class
             or x.exe_path ~= y.exe_path
             or x.is_active ~= y.is_active
             or x.is_hidden ~= y.is_hidden
+            or x.skip_taskbar ~= y.skip_taskbar
             or x.icon_path ~= y.icon_path then
             return false
         end
@@ -122,32 +141,35 @@ end
 
 function M.build_items(state)
     local pinned = state.pinned or {}
-    local groups = effective_groups(state.raw_windows, state.group_windows)
+    local hidden_apps = state.hidden_apps or {}
+    local groups = effective_groups(state.raw_windows, state.group_windows, hidden_apps)
     local items = {}
     local seen = {}
 
     for _, p in ipairs(pinned) do
-        local live_list = match_pinned_groups(p, groups, seen)
-        if #live_list == 0 then
-            table.insert(items, {
-                key = p.key,
-                app_key = p.key,
-                label = p.label or "?",
-                group = nil,
-                cmd = p.cmd,
-                icon_path = p.icon_path,
-            })
-        else
-            for _, live in ipairs(live_list) do
+        if not hidden_apps[p.key] then
+            local live_list = match_pinned_groups(p, groups, seen)
+            if #live_list == 0 then
                 table.insert(items, {
-                    key = live.key,
-                    app_key = live.app_key or p.key,
-                    label = p.label or live.label or "?",
-                    group = live,
+                    key = p.key,
+                    app_key = p.key,
+                    label = p.label or "?",
+                    group = nil,
                     cmd = p.cmd,
                     icon_path = p.icon_path,
                 })
-                seen[live.key] = true
+            else
+                for _, live in ipairs(live_list) do
+                    table.insert(items, {
+                        key = live.key,
+                        app_key = live.app_key or p.key,
+                        label = p.label or live.label or "?",
+                        group = live,
+                        cmd = p.cmd,
+                        icon_path = p.icon_path,
+                    })
+                    seen[live.key] = true
+                end
             end
         end
     end
